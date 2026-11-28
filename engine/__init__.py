@@ -13,6 +13,13 @@ from engine.guardrail import (
     verify_report_numbers,
     verify_table_integrity,
 )
+from engine.report_synthesizer import (
+    SECTION_ORDER,
+    ReportSynthesizer,
+    edit_section,
+    generate_report,
+    read_audit_logs,
+)
 from engine.temporal_comparator import TemporalComparator, compare_estimates
 
 __all__ = [
@@ -26,6 +33,11 @@ __all__ = [
     "trace_impact",
     "TemporalComparator",
     "compare_estimates",
+    "SECTION_ORDER",
+    "ReportSynthesizer",
+    "generate_report",
+    "edit_section",
+    "read_audit_logs",
     "normalize_arabic_digits",
     "verify_table_integrity",
     "verify_report_numbers",

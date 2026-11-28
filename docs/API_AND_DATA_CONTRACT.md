@@ -1,6 +1,6 @@
 # عقد واجهة البرمجة والبيانات (`API_AND_DATA_CONTRACT.md`)
 
-يوثّق هذا الملف نقاط النهاية الفعلية في [api/main.py](file:///g:/decision-compass/api/main.py) وهيكل الاستجابات المرتبطة بـ [engine/fiscal_engine.py](file:///g:/decision-compass/engine/fiscal_engine.py)، [engine/causal_engine.py](file:///g:/decision-compass/engine/causal_engine.py)، [engine/temporal_comparator.py](file:///g:/decision-compass/engine/temporal_comparator.py)، [rag/hybrid_retriever.py](file:///g:/decision-compass/rag/hybrid_retriever.py)، و[engine/guardrail.py](file:///g:/decision-compass/engine/guardrail.py).
+يوثّق هذا الملف نقاط النهاية الفعلية في [api/main.py](file:///g:/decision-compass/api/main.py) وهيكل الاستجابات المرتبطة بـ [engine/fiscal_engine.py](file:///g:/decision-compass/engine/fiscal_engine.py)، [engine/causal_engine.py](file:///g:/decision-compass/engine/causal_engine.py)، [engine/temporal_comparator.py](file:///g:/decision-compass/engine/temporal_comparator.py)، [engine/report_synthesizer.py](file:///g:/decision-compass/engine/report_synthesizer.py)، [rag/hybrid_retriever.py](file:///g:/decision-compass/rag/hybrid_retriever.py)، و[engine/guardrail.py](file:///g:/decision-compass/engine/guardrail.py).
 
 ---
 
@@ -18,31 +18,6 @@
 ### `GET /assumptions`
 
 يعرض سجل الافتراضات الحالية وحالتها كما هو محمّل من `config/fiscal_assumptions.json`.
-
-**مثال الاستجابة (`200 OK`):**
-```json
-{
-  "meta": {
-    "project": "decision-compass-dec03",
-    "version": "2.2.0",
-    "currency": "EGP",
-    "fiscal_year_label": "2026/2027"
-  },
-  "base_parameters": { "...": "..." },
-  "elasticities": { "...": "..." },
-  "scenarios": {
-    "upside": { "brent_usd": 70, "global_rate_pct": 3.25, "fx_egp_usd": 48, "editable_assumption": true },
-    "baseline": { "brent_usd": 85, "global_rate_pct": 4.0, "fx_egp_usd": 50, "editable_assumption": true },
-    "downside": { "brent_usd": 110, "global_rate_pct": 5.25, "fx_egp_usd": 56, "editable_assumption": true }
-  },
-  "provenance_tags": {
-    "official": "[مستخرج من مصدر رسمي]",
-    "computed": "[محسوب برمجياً - Python]",
-    "assumption": "[افتراض قابل للتعديل]"
-  },
-  "engine_rules": [ "..." ]
-}
-```
 
 ---
 
@@ -71,17 +46,8 @@
   "deficit_pct_gdp": 5.5066,
   "unit": "EGP_bn",
   "provenance_tag": "[محسوب برمجياً - Python]",
-  "assumptions_used": {
-    "budget_brent_price": {
-      "value": 75,
-      "unit": "USD/bbl",
-      "status": "VERIFIED_PUBLIC_REPORTS",
-      "provenance_tag": "[مستخرج من مصدر رسمي]"
-    }
-  },
-  "overrides_applied": {
-    "pass_through_ratio": 0.0
-  },
+  "assumptions_used": { "..." : "..." },
+  "overrides_applied": { "pass_through_ratio": 0.0 },
   "warnings": []
 }
 ```
@@ -112,12 +78,9 @@
   "interest_to_revenue": 0.576286,
   "unit": "EGP_bn",
   "provenance_tag": "[محسوب برمجياً - Python]",
-  "assumptions_used": { "...": "..." },
+  "assumptions_used": { "..." : "..." },
   "overrides_applied": {},
-  "warnings": [
-    "Parameter 'budget_reference_rate' has status=NEEDS_INPUT; using provisional value 4.0.",
-    "Parameter 'variable_rate_debt_share' is null (FALLBACK_ASSUMPTION); using fallback 0.5."
-  ]
+  "warnings": [ "..." ]
 }
 ```
 
@@ -125,43 +88,7 @@
 
 ### `GET /causal/trace`
 
-يتتبع الأثر السببي من متغير عالمي (مثل `سعر برنت` أو `الفائدة العالمية`) عبر `config/causal_ontology.json` حتى بنود الموازنة المصرية، مع ربط كل عقدة بمعاملاتها البرمجية.
-
-**مثال الطلب:**
-`GET /causal/trace?node=سعر برنت&max_depth=4`
-
-**مثال الاستجابة (`200 OK`):**
-```json
-{
-  "query_node": "سعر برنت",
-  "resolved_start_node": "سعر برنت العالمي",
-  "max_depth": 4,
-  "tracks_involved": ["oil_to_budget"],
-  "affected_nodes": [
-    {
-      "node": "فاتورة دعم المواد البترولية",
-      "depth": 1,
-      "from_node": "سعر برنت العالمي",
-      "relation_id": "REL-004",
-      "relation": "يزيد عبء الدعم المباشر لكل دولار إضافي في البرميل سنوياً",
-      "track": "oil_to_budget",
-      "step_direction": "positive",
-      "cumulative_direction": "positive",
-      "config_param_ref": "oil_subsidy_per_usd"
-    }
-  ],
-  "edges_traversed": [ "..." ],
-  "linked_config_parameters": {
-    "oil_subsidy_per_usd": {
-      "param_name": "oil_subsidy_per_usd",
-      "value": 4.0,
-      "unit": "EGP_bn per +1 USD/bbl per year",
-      "status": "USER_PROVIDED_UNVERIFIED",
-      "provenance_tag": "[افتراض قابل للتعديل]"
-    }
-  }
-}
-```
+يتتبع الأثر السببي من متغير عالمي (مثل `سعر برنت` أو `الفائدة العالمية`) عبر `config/causal_ontology.json` حتى بنود الموازنة المصرية (`GET /causal/trace?node=سعر برنت&max_depth=4`).
 
 ---
 
@@ -169,118 +96,151 @@
 
 يبحث هجيناً (BM25 + تطابق دلالي محلي) في البيانات الموثقة ومقتطفات تقارير IMF مع تصفية إلزامية بالـ Metadata (`issuer`, `target_year`, `doc_date`, `page`) وحفظ `pdf_page` و`printed_page`.
 
-**مثال الطلب:**
-```json
-{
-  "query": "دعم الوقود 2026/27",
-  "issuer": "IMF",
-  "target_year": "2026/27",
-  "top_k": 3
-}
-```
-
-**مثال الاستجابة (`200 OK`):**
-```json
-{
-  "query": "دعم الوقود 2026/27",
-  "filters": {
-    "issuer": "IMF",
-    "target_year": "2026/27",
-    "doc_date": null,
-    "page": null
-  },
-  "count": 3,
-  "results": [
-    {
-      "chunk_id": "imf_report_24_98_fuel_subsidy_pct_gdp_2026_27",
-      "score": 0.9412,
-      "bm25_score": 6.214,
-      "semantic_score": 0.412,
-      "text": "IMF Country Report 24/98 (2024-04) — Table 3b ...",
-      "metadata": {
-        "issuer": "IMF",
-        "doc_id": "IMF Country Report 24/98",
-        "source_file": "1egyea2024001IMF Country Report No. 2498 — المراجعة الأولى والثانية لبرنامج مصر (أبريل 2024.pdf",
-        "doc_date": "2024-04",
-        "target_year": "2026/27",
-        "page": 34,
-        "pdf_page": 34,
-        "printed_page": 30,
-        "indicator": "fuel_subsidy_pct_gdp",
-        "value": 1.0,
-        "unit": "percent_of_GDP",
-        "provenance_tag": "[مستخرج من مصدر رسمي]"
-      }
-    }
-  ]
-}
-```
-
 ---
 
 ### `POST /compare/temporal`
 
 يقارن تقديرين زمنيين لنفس `target_year` في Python، ويرفق الاستشهادات الرسمية (`pdf_page` و`printed_page`)، ويكشف الفجوات المعرفية تلقائياً (مثل فارق عجز الموازنة في IMF `-7.0%` مقابل هدف الموازنة المعلن `-4.9%`).
 
+---
+
+### `POST /reports/generate`
+
+يبني التقرير السياساتي الرسمي لوزارة المالية مقسّماً إلى **7 كتل مستقلة** (`executive_summary`, `recent_developments`, `temporal_comparison`, `fiscal_implications`, `scenarios`, `knowledge_gaps`, `recommendations`) مع فحص `verify_report_numbers` لكل كتلة على حدة.
+
 **مثال الطلب:**
 ```json
 {
-  "issuer": "IMF",
-  "indicator": "overall_balance_pct_gdp",
-  "target_year": "2026/27",
-  "report_a": "IMF Country Report 24/98 (2024-04)",
-  "report_b": "IMF Country Report 26/69 (2026-02)"
+  "track": "both",
+  "overrides": {
+    "pass_through_ratio": 0.0
+  }
 }
 ```
 
 **مثال الاستجابة (`200 OK`):**
 ```json
 {
-  "issuer": "IMF",
-  "indicator": "overall_balance_pct_gdp",
-  "target_year": "2026/27",
-  "estimate_a": -4.1,
-  "estimate_b": -7.0,
-  "gap": -2.9,
-  "unit": "percent_of_GDP",
-  "computed_provenance_tag": "[محسوب برمجياً - Python]",
-  "citation_a": {
-    "report_label": "IMF Country Report 24/98 (2024-04)",
-    "doc_id": "IMF Country Report 24/98",
-    "source_doc": "1egyea2024001IMF Country Report No. 2498 — المراجعة الأولى والثانية لبرنامج مصر (أبريل 2024.pdf",
-    "doc_date": "2024-04",
-    "target_year": "2026/27",
-    "value": -4.1,
-    "unit": "percent_of_GDP",
-    "pdf_page": 34,
-    "printed_page": 30,
-    "provenance_tag": "[مستخرج من مصدر رسمي]"
+  "track": "both",
+  "generated_at": "2026-11-28T12:25:00+00:00",
+  "mode": "deterministic_template",
+  "section_order": [
+    "executive_summary",
+    "recent_developments",
+    "temporal_comparison",
+    "fiscal_implications",
+    "scenarios",
+    "knowledge_gaps",
+    "recommendations"
+  ],
+  "sections": {
+    "executive_summary": {
+      "section_id": "executive_summary",
+      "title_ar": "الملخص التنفيذي",
+      "content": "في مسار الطاقة لعام 2026/27، وبالمقارنة مع سعر برنت المرجعي في الموازنة البالغ 75 دولار/برميل [مستخرج من مصدر رسمي]...",
+      "blocked": false,
+      "hallucination_flag": false,
+      "guardrail": {
+        "passed": true,
+        "hallucination_flag": false,
+        "extracted_count": 10,
+        "extracted_numbers": [2026.0, 27.0, 75.0, 85.0, 37.0, 110.0, 129.5, 5.5066],
+        "ungrounded_numbers": []
+      },
+      "last_edit_action": null,
+      "last_user_note": null
+    }
   },
-  "citation_b": {
-    "report_label": "IMF Country Report 26/69 (2026-02)",
-    "doc_id": "IMF Country Report 26/69",
-    "source_doc": "002-article-A001-en.pdf",
-    "doc_date": "2026-02",
-    "target_year": "2026/27",
-    "value": -7.0,
-    "unit": "percent_of_GDP",
-    "pdf_page": 28,
-    "printed_page": 33,
-    "provenance_tag": "[مستخرج من مصدر رسمي]"
+  "overall_guardrail_passed": true,
+  "overrides_applied": { "pass_through_ratio": 0.0 },
+  "allowed_numbers": [ "..." ],
+  "grounded_context": { "..." : "..." }
+}
+```
+
+---
+
+### `POST /reports/edit-section`
+
+يعدّل قسماً واحداً فقط من التقرير (`shorten`, `deepen`, أو `custom_note`) دون المساس بالأقسام الستة الأخرى، ويعيد الكتلة المعدّلة فقط مع حالة الـ `guardrail` وسجل المراجعة (`before_hash`, `after_hash`).
+
+**مثال الطلب:**
+```json
+{
+  "report_state": { "..." : "..." },
+  "section_id": "recommendations",
+  "action": "custom_note",
+  "user_note": "إعطاء أولوية للتنسيق الشهري مع لجنة تسعير المواد البترولية."
+}
+```
+
+**مثال الاستجابة (`200 OK`):**
+```json
+{
+  "section_id": "recommendations",
+  "updated_section": {
+    "section_id": "recommendations",
+    "title_ar": "التوصيات السياساتية",
+    "content": "...\nملاحظة توجيهية محررة: إعطاء أولوية للتنسيق الشهري مع لجنة تسعير المواد البترولية.",
+    "blocked": false,
+    "hallucination_flag": false,
+    "guardrail": {
+      "passed": true,
+      "hallucination_flag": false,
+      "extracted_count": 5,
+      "extracted_numbers": [15.84, 4.0, 2.92, 0.342, 4.9],
+      "ungrounded_numbers": []
+    },
+    "last_edit_action": "custom_note",
+    "last_user_note": "إعطاء أولوية للتنسيق الشهري مع لجنة تسعير المواد البترولية."
   },
-  "knowledge_gaps": [
+  "guardrail": {
+    "passed": true,
+    "hallucination_flag": false,
+    "extracted_count": 5,
+    "extracted_numbers": [15.84, 4.0, 2.92, 0.342, 4.9],
+    "ungrounded_numbers": []
+  },
+  "audit_entry": {
+    "timestamp": "2026-11-28T12:26:00+00:00",
+    "action": "edit_section",
+    "section_id": "recommendations",
+    "edit_action": "custom_note",
+    "user_note": "إعطاء أولوية للتنسيق الشهري مع لجنة تسعير المواد البترولية.",
+    "before_hash": "a1b2c3d4e5f60718",
+    "after_hash": "9f8e7d6c5b4a3210",
+    "hallucination_flag": false
+  }
+}
+```
+
+---
+
+### `GET /audit/logs`
+
+يعيد آخر العمليات المسجلة في `audit_log.jsonl` (افتراضياً آخر `20` عملية، الأحدث أولاً) لعرضها في واجهة الحوكمة (`GET /audit/logs?limit=20`).
+
+**مثال الاستجابة (`200 OK`):**
+```json
+{
+  "count": 2,
+  "logs": [
     {
-      "gap_type": "institutional_definition_gap",
-      "indicator": "overall_balance_pct_gdp",
-      "target_year": "2026/27",
-      "external_issuer": "IMF",
-      "external_estimate": -7.0,
-      "domestic_benchmark_param": "deficit_pct_gdp_target",
-      "domestic_benchmark_value": -4.9,
-      "discrepancy_pp": -2.1,
-      "unit": "percent_of_GDP",
-      "provenance_tag": "[محسوب برمجياً - Python]",
-      "explanation_ar": "تنبيه فجوة معرفية: يقدّر تقرير IMF Country Report 26/69 الرصيد الكلي لقطاع الموازنة لعام 2026/27 عند -7.0% من الناتج، بينما يستهدف البيان المالي المعلن عجزاً قدره -4.9% من الناتج (فارق -2.1 نقطة مئوية) بسبب اختلاف نطاق تغطية قطاع الموازنة وافتراضات الفوائد وسعر الصرف."
+      "timestamp": "2026-11-28T12:26:00+00:00",
+      "action": "edit_section",
+      "section_id": "recommendations",
+      "edit_action": "custom_note",
+      "before_hash": "a1b2c3d4e5f60718",
+      "after_hash": "9f8e7d6c5b4a3210",
+      "hallucination_flag": false
+    },
+    {
+      "timestamp": "2026-11-28T12:25:00+00:00",
+      "action": "generate_report",
+      "track": "both",
+      "mode": "deterministic_template",
+      "overall_guardrail_passed": true,
+      "sections_count": 7
     }
   ]
 }
@@ -291,23 +251,3 @@
 ### `POST /guardrail/verify-text`
 
 يتحقق من جميع الأرقام والنسب في `generated_text` (بعد توحيد الأرقام العربية `٠–٩` إلى `0–9`) ويقارنها بقائمة `allowed_numbers` ضمن `tolerance`.
-
-**مثال الطلب:**
-```json
-{
-  "generated_text": "عند سعر برنت ١١٠ دولار، يرتفع العجز بمقدار ١٢٩٫٥ مليار جنيه.",
-  "allowed_numbers": [110, 129.5],
-  "tolerance": 0.05
-}
-```
-
-**مثال الاستجابة (`200 OK`):**
-```json
-{
-  "passed": true,
-  "hallucination_flag": false,
-  "extracted_count": 2,
-  "extracted_numbers": [110.0, 129.5],
-  "ungrounded_numbers": []
-}
-```

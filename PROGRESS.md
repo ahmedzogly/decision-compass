@@ -2,9 +2,9 @@
 
 ## الحالة العامة
 
-- **المرحلة الحالية المكتملة:** المرحلة 2 — جدول العلاقات السببية، محرك الاسترجاع الهجين (Hybrid RAG)، ومحرك المقارنة الزمنية وكشف الفجوات المعرفية.
-- **حالة الاختبارات الآلية:** `python -m pytest -v` ← **17 passed** (`8` في `tests/test_engine.py` + `9` في `tests/test_rag_and_temporal.py`).
-- **نطاق الـ MVP النشط:** مساران رأسيان (`oil_path` و`rate_path`) مع تتبع سببي واسترجاع هجين ومقارنة زمنية موثقة.
+- **المرحلة الحالية المكتملة:** المرحلة 3A — مولّد التقرير السياساتي الهيكلي (7 كتل)، المحرر الجزئي للفقرات، وتكامل الـ Guardrail وسجل المراجعة.
+- **حالة الاختبارات الآلية:** `py -3.13 -m pytest -v` ← **25 passed** (`8` في `tests/test_engine.py` + `9` في `tests/test_rag_and_temporal.py` + `8` في `tests/test_reports.py`؛ أُعيد التحقق بعد إصلاح اختصار الملخص التنفيذي).
+- **نطاق الـ MVP النشط:** مساران رأسيان (`oil_to_budget` و`rates_to_debt_service`) مع تتبع سببي، استرجاع هجين، مقارنة زمنية، وتوليد/تحرير تقارير رسمية محروسة بـ Guardrail.
 
 ---
 
@@ -15,39 +15,38 @@
   - توثيق الأرقام المستخرجة في `data/extracted/source_extracts.json`.
   - إعداد `config/fiscal_assumptions.json` و`eval/golden_set_schema.json` ووثائق المنهجية والتقييم.
 - [x] **المرحلة 1: النواة الحسابية، التحقق، وFastAPI**
-  - توحيد التوثيق والإعدادات (معادلة `rate_path` ثنائية القناة، حالة `FALLBACK_ASSUMPTION` لـ `variable_rate_debt_share`، ومسار `GS-005`).
-  - بناء `engine/fiscal_engine.py` (المسارين + `run_all_scenarios` + `overrides` + `audit_log.jsonl`).
-  - بناء `engine/guardrail.py` (`verify_table_integrity` + `verify_report_numbers`).
-  - تغليف المحرك عبر `api/main.py` وحزمة التوثيق الموحدة (`README.md`, `AGENTS.md`, `docs/`).
+  - توحيد التوثيق والإعدادات وبناء `engine/fiscal_engine.py` و`engine/guardrail.py` و`api/main.py`.
 - [x] **المرحلة 2: جدول العلاقات السببية، الـ Hybrid RAG، والمقارنة الزمنية**
-  - بناء جدول العلاقات السببية `config/causal_ontology.json` (18 علاقة موثقة تغطي مساري الطاقة والفائدة وفق `ADR-001`).
-  - بناء محرك تتبع السببية `engine/causal_engine.py` (`trace_impact`) مع ربط العقد بمعاملات `fiscal_assumptions.json`.
-  - بناء طبقة الاسترجاع الهجين المحلية `rag/hybrid_retriever.py` (Okapi BM25 + TF-IDF Character/Subword Cosine Similarity) مع فلاتر إلزامية (`issuer`, `doc_date`, `target_year`, `page`) وحفظ `pdf_page` و`printed_page` لمستخرجات `source_extracts.json` ومقتطفات تقريري IMF (`24/98` و`26/69`).
-  - بناء محرك المقارنة الزمنية `engine/temporal_comparator.py` (`compare_estimates`) لحساب الفروق في Python وكشف الفجوات المعرفية تلقائياً (مثل عجز IMF `-7.0%` مقابل هدف الموازنة `-4.9%`).
-  - إضافة نقاط FastAPI الجديدة (`GET /causal/trace`, `POST /rag/search`, `POST /compare/temporal`) وتحديث `docs/API_AND_DATA_CONTRACT.md`.
-  - كتابة وتشغيل اختبارات `tests/test_rag_and_temporal.py` (اجتياز `GS-003` و`GS-004` وكشف الفجوة المعرفية وتتبع السببية والـ RAG).
-- [ ] **المرحلة 3: الواجهة التفاعلية، المحرر الجزئي، وتقييم Golden Set** *(الخطوة القادمة)*
-  - بناء الواجهة التفاعلية لتعديل الافتراضات (`overrides`) وعرض المسارات السببية والمقارنات الزمنية والأرقام بوسوم المصدر.
-  - محرر التقارير الجزئي المحروس بـ `verify_report_numbers`.
-  - استكمال باقي أسئلة `eval/golden_set_schema.json` وتشغيل التقييم الشامل.
+  - بناء `config/causal_ontology.json` و`engine/causal_engine.py`.
+  - بناء `rag/hybrid_retriever.py` و`engine/temporal_comparator.py`.
+  - اجتياز اختبارات `GS-003` و`GS-004` وكشف الفجوات المعرفية (`17 passed`).
+- [x] **المرحلة 3A: مولّد التقرير الرسمي، المحرر الجزئي، وتكامل الـ Guardrail**
+  - بناء `engine/report_synthesizer.py`:
+    - توليد التقرير السياساتي الرسمي مقسّماً إلى **7 كتل مستقلة** (`executive_summary`, `recent_developments`, `temporal_comparison`, `fiscal_implications`, `scenarios`, `knowledge_gaps`, `recommendations`) بوضع القوالب الحتمية (`Deterministic Template Mode`) مع دعم `llm_client=None`.
+    - إدراج وسوم المصدر (`[مستخرج من مصدر رسمي]`, `[محسوب برمجياً - Python]`, `[افتراض قابل للتعديل]`) وأرقام الصفحات تلقائياً.
+    - فحص كل كتلة عبر `verify_report_numbers` وحجب أي قسم يحوي أرقاماً غير موثقة (`hallucination_flag=True`) مع تسجيل تنبيه `guardrail_block_alert` في `audit_log.jsonl`.
+    - بناء المحرر الجزئي `edit_section` بالإجراءات (`shorten`, `deepen`, `custom_note`) مع حفظ `before_hash` و`after_hash` في `audit_log.jsonl`.
+  - إضافة نقاط FastAPI الجديدة (`POST /reports/generate`, `POST /reports/edit-section`, `GET /audit/logs`) وتحديث `docs/API_AND_DATA_CONTRACT.md`.
+  - كتابة وتشغيل اختبارات `tests/test_reports.py` (**25 اختباراً ناجحاً** إجمالاً).
+- [ ] **المرحلة 3B: الواجهة التفاعلية (Frontend / Dashboard) وتقييم Golden Set الكامل** *(الخطوة القادمة)*
+  - بناء واجهة المستخدم التفاعلية لعرض السيناريوهات، المسار السببي، المقارنة الزمنية، محرر الكتل السبع، ولوحة حوكمة `audit_log.jsonl`.
+  - استكمال باقي عناصر `eval/golden_set_schema.json` وتشغيل التقييم النهائي.
 
 ---
 
 ## Next Session Handoff (نقطة التسليم للجلسة القادمة)
 
 ### 1. الملفات الجاهزة والمختبرة الآن
-- `config/causal_ontology.json` و`engine/causal_engine.py` — تتبع الأثر السببي للمسارين وربط المعاملات البرمجية.
-- `rag/hybrid_retriever.py` — استرجاع هجين محلي سريع بدون Docker مع تصفية Metadata صارمة وحفظ أرقام صفحات PDF والمطبوع.
-- `engine/temporal_comparator.py` — مقارنة التقديرات الزمنية (`IMF 24/98` مقابل `IMF 26/69`) وكشف الفجوات المعرفية آلياً.
-- `engine/fiscal_engine.py` و`engine/guardrail.py` — النواة الحسابية وفحص تكامل الجداول والنصوص.
-- `api/main.py` — 7 نقاط نهاية جاهزة وموثقة في `docs/API_AND_DATA_CONTRACT.md`.
-- `tests/test_engine.py` + `tests/test_rag_and_temporal.py` — **17 اختباراً آلياً ناجحاً** تغطي `GS-001` إلى `GS-005`، والسببية، والـ RAG، والـ API.
+- `engine/report_synthesizer.py` — توليد التقرير ذي الـ 7 كتل والمحرر الجزئي المحروس بـ `Guardrail` وقارئ سجل الحوكمة `read_audit_logs`.
+- `engine/fiscal_engine.py`, `engine/causal_engine.py`, `engine/temporal_comparator.py`, `engine/guardrail.py`, `rag/hybrid_retriever.py` — جميع محركات الخلفية مكتملة.
+- `api/main.py` — **10 نقاط نهاية FastAPI** جاهزة وموثقة في `docs/API_AND_DATA_CONTRACT.md`.
+- `tests/` (`test_engine.py`, `test_rag_and_temporal.py`, `test_reports.py`) — **25 اختباراً آلياً ناجحاً**.
 
 ### 2. البيانات التي ما زالت `PROXY` أو `FALLBACK_ASSUMPTION` أو `NEEDS_INPUT` في `config/fiscal_assumptions.json`
-- `interest_payments_budget`: `value = null`, `status = NEEDS_INPUT` (يُستخدم بديلاً عنه `interest_payments_proxy = 2298.0` بحالة `PROXY` من موازنة 25/26 لحين توفر البيان المالي 26/27).
-- `variable_rate_debt_share`: `value = null`, `status = FALLBACK_ASSUMPTION`, `fallback_value = 0.5` (لحين توفر هيكل الدين المتغير/الثابت).
-- `budget_reference_rate`: `value = 4.0`, `status = NEEDS_INPUT` (قيمة افتراضية مؤقتة).
-- معاملات `elasticities` الموسومة `PLACEHOLDER` أو `USER_PROVIDED_UNVERIFIED` (`oil_subsidy_per_usd = 4.0`, `oil_pass_through_to_deficit = 1.0`, `oil_revenue_offset_per_usd = 0.3`, `rate_pass_through_variable = 0.6`, `rate_pass_through_rollover = 0.25`, `domestic_rate_beta_to_global = 0.5`).
+- `interest_payments_budget`: `value = null`, `status = NEEDS_INPUT` (البديل النشط: `interest_payments_proxy = 2298.0` بحالة `PROXY`).
+- `variable_rate_debt_share`: `value = null`, `status = FALLBACK_ASSUMPTION`, `fallback_value = 0.5`.
+- `budget_reference_rate`: `value = 4.0`, `status = NEEDS_INPUT`.
+- معاملات `elasticities` الموسومة `PLACEHOLDER` أو `USER_PROVIDED_UNVERIFIED`.
 
 ### 3. المهمة التالية مباشرة
-البدء في **المرحلة 3**: بناء الواجهة التفاعلية (Frontend / Dashboard) والمحرر الجزئي المدعوم بـ `guardrail` لربط جميع نقاط `api/main.py` السبع في تجربة مستخدم متكاملة لصانع القرار، واستكمال التقييم المرجعي على `Golden Set`.
+البدء في **المرحلة 3B**: بناء الواجهة الأمامية التفاعلية (Frontend) لربط نقاط FastAPI العشر (شريط تعديل الافتراضات، رسوم السيناريوهات، تتبع السببية، المحرر الجزئي للتقارير، وسجل الحوكمة `GET /audit/logs`) واستكمال تقييم `Golden Set`.

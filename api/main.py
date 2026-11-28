@@ -1,4 +1,4 @@
-"""FastAPI wrapper for the Decision Compass fiscal engine, RAG, causal, and guardrail modules."""
+"""FastAPI wrapper for Decision Compass engine, RAG, report synthesizer, and guardrail."""
 
 from __future__ import annotations
 
@@ -10,21 +10,24 @@ from pydantic import BaseModel, Field
 from engine.causal_engine import CausalEngine
 from engine.fiscal_engine import FiscalEngine
 from engine.guardrail import verify_report_numbers
+from engine.report_synthesizer import ReportSynthesizer, read_audit_logs
 from engine.temporal_comparator import TemporalComparator
 from rag.hybrid_retriever import get_default_retriever
 
 app = FastAPI(
     title="Decision Compass API (بوصلة القرار)",
-    version="0.2.0",
+    version="0.3.0",
     description=(
         "Deterministic fiscal scenario engine, causal ontology tracer, "
-        "local Hybrid RAG, temporal comparator, and zero-hallucination guardrail."
+        "local Hybrid RAG, temporal comparator, 7-block policy report synthesizer, "
+        "and zero-hallucination guardrail."
     ),
 )
 
 engine = FiscalEngine()
 causal_engine = CausalEngine()
 temporal_comparator = TemporalComparator()
+report_synthesizer = ReportSynthesizer()
 
 
 class OilScenarioRequest(BaseModel):
@@ -71,6 +74,25 @@ class TemporalCompareRequest(BaseModel):
     target_year: str = Field(default="2026/27", description="Target fiscal year (e.g. 2026/27)")
     report_a: str = Field(..., description="Earlier report label (e.g. IMF Country Report 24/98)")
     report_b: str = Field(..., description="Later report label (e.g. IMF Country Report 26/69)")
+
+
+class ReportGenerateRequest(BaseModel):
+    track: str = Field(
+        default="both",
+        description="Report track: 'oil_to_budget', 'rates_to_debt_service', or 'both'",
+    )
+    overrides: dict[str, Any] | None = Field(
+        default=None, description="Optional overrides for editable assumptions"
+    )
+
+
+class ReportEditSectionRequest(BaseModel):
+    report_state: dict[str, Any] = Field(..., description="Current full report state object")
+    section_id: str = Field(..., description="Target section ID (one of the 7 official blocks)")
+    action: str = Field(..., description="Edit action: 'shorten', 'deepen', or 'custom_note'")
+    user_note: str | None = Field(
+        default=None, description="Optional human guidance note (required for 'custom_note')"
+    )
 
 
 @app.get("/assumptions")
@@ -163,3 +185,44 @@ def compare_temporal(request: TemporalCompareRequest) -> dict[str, Any]:
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/reports/generate")
+def reports_generate(request: ReportGenerateRequest) -> dict[str, Any]:
+    """Generate the 7-block official policy report with per-block Guardrail checks."""
+    try:
+        return report_synthesizer.generate_report(
+            track=request.track,
+            overrides=request.overrides,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/reports/edit-section")
+def reports_edit_section(request: ReportEditSectionRequest) -> dict[str, Any]:
+    """Partially edit one section of a report and return the modified block + audit entry."""
+    try:
+        res = report_synthesizer.edit_section(
+            report_state=request.report_state,
+            section_id=request.section_id,
+            action=request.action,
+            user_note=request.user_note,
+        )
+        return {
+            "section_id": res["section_id"],
+            "updated_section": res["updated_section"],
+            "guardrail": res["guardrail"],
+            "audit_entry": res["audit_entry"],
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/audit/logs")
+def audit_logs(
+    limit: int = Query(default=20, ge=1, le=200, description="Max recent audit log entries"),
+) -> dict[str, Any]:
+    """Return the latest audit log operations (default 20) for governance inspection."""
+    logs = read_audit_logs(audit_log_path=report_synthesizer.audit_log_path, limit=limit)
+    return {"count": len(logs), "logs": logs}
