@@ -1,0 +1,151 @@
+{
+  "_note": "قيم مستخرجة من الملفات المرفوعة. مليون جنيه ما لم يُذكر. كل قيمة تحمل الملف والورقة/الصفحة.",
+  "xlsx_sheet11_fy2425_actual": {
+    "file": "جداول_مؤشرات_المالية_العامة.xlsx",
+    "sheet": "11",
+    "col": 14,
+    "revenue": 2644113.4,
+    "expenditure": 3904865.3,
+    "interest": 1919097.7,
+    "subsidies_grants_social": 645498.7,
+    "overall_balance": -1290092.1,
+    "overall_balance_pct_gdp": -7.2
+  },
+  "xlsx_sheet11_fy2526_budget": {
+    "file": "جداول_مؤشرات_المالية_العامة.xlsx",
+    "sheet": "11",
+    "col": 3,
+    "revenue": 3119610,
+    "expenditure": 4573963.4,
+    "interest": 2298029.6,
+    "subsidies_grants_social": 742554,
+    "overall_balance": -1490969.5
+  },
+  "xlsx_sheet11_fy2627_jul_aug_actual": {
+    "file": "جداول_مؤشرات_المالية_العامة.xlsx",
+    "sheet": "11",
+    "col": 36,
+    "revenue": 533239.5,
+    "expenditure": 849087,
+    "interest": 512226,
+    "subsidies_grants_social": 118731,
+    "overall_balance": -324327.5,
+    "overall_balance_pct_gdp": -1.3,
+    "primary_balance_pct_gdp": 0.8
+  },
+  "xlsx_sheet14b_interest_split": {
+    "file": "جداول_مؤشرات_المالية_العامة.xlsx",
+    "sheet": "14 تابع",
+    "fy2425_actual": {
+      "external": 231434.9,
+      "domestic_non_gov": 1670532.9,
+      "domestic_gov_units": 17129.9,
+      "total": 1919097.7,
+      "col": 12
+    },
+    "fy2627_jul_aug": {
+      "external": 40155.4,
+      "domestic_non_gov": 471285.7,
+      "domestic_gov_units": 784.9,
+      "total": 512226,
+      "col": 35
+    }
+  },
+  "xlsx_sheet14b_petroleum_subsidy": {
+    "file": "جداول_مؤشرات_المالية_العامة.xlsx",
+    "sheet": "14 تابع",
+    "fy2425_actual": 155572.7,
+    "fy2526_budget": 75033,
+    "fy2627_jul_aug": 0
+  },
+  "sec5_budget_sector_debt_june2025": {
+    "file": "القسم_الخامس_الدين_الحكومي_وهيكل_المديونية.pdf",
+    "pdf_page": 2,
+    "status": "تحت المراجعة",
+    "total": 14964314,
+    "domestic": 11072267,
+    "external": 3892047,
+    "total_pct_gdp": 84.6,
+    "cross_foot_ok": true
+  },
+  "sec5_external_debt_usd_m": {
+    "file": "القسم_الخامس_الدين_الحكومي_وهيكل_المديونية.pdf",
+    "pdf_page": 3,
+    "printed_page": 35,
+    "unit": "USD million",
+    "by_year_june": {
+      "2020": {
+        "total": 68722,
+        "bilateral": 4226,
+        "intl_orgs": 38097,
+        "bonds": 23899,
+        "paris_club": 2500
+      },
+      "2021": {
+        "total": 81167,
+        "bilateral": 6596,
+        "intl_orgs": 43936,
+        "bonds": 28709,
+        "paris_club": 1926
+      },
+      "2022": {
+        "total": 81432,
+        "bilateral": 7815,
+        "intl_orgs": 43329,
+        "bonds": 29013,
+        "paris_club": 1275
+      },
+      "2023": {
+        "total": 82552,
+        "bilateral": 9299,
+        "intl_orgs": 42769,
+        "bonds": 29479,
+        "paris_club": 1005
+      },
+      "2024": {
+        "total": 79074,
+        "bilateral": 10616,
+        "intl_orgs": 40077,
+        "bonds": 27695,
+        "paris_club": 686
+      },
+      "2025": {
+        "total": 78579,
+        "bilateral": 9839,
+        "intl_orgs": 39544,
+        "bonds": 28740,
+        "paris_club": 456
+      }
+    },
+    "silent_error_note": "طبقة النص في الـ PDF تعكس ترتيب الأرقام مقابل ترويسة السنوات (تُظهر 2025=68,722). الترتيب الصحيح مؤكد بصرياً وبمجاميع الصفوف (2025: 9,839+39,544+28,740+456=78,579)."
+  },
+  "sec5_avg_debt_life_years": {
+    "file": "القسم_الخامس_الدين_الحكومي_وهيكل_المديونية.pdf",
+    "pdf_page": 5,
+    "printed_page": 37,
+    "fy2425": 2.92,
+    "fy2324": 3.46
+  },
+  "imf_table3b_budget_sector_pct_gdp": {
+    "report_24_98": {
+      "pdf_page": 34,
+      "printed_page": 30,
+      "published": "2024-04",
+      "fy2026_27": {
+        "interest": 9.7,
+        "overall_balance": -4.1,
+        "fuel_subsidy": 1.0
+      }
+    },
+    "report_26_69": {
+      "pdf_page": 28,
+      "printed_page": 33,
+      "published": "2026-02",
+      "fy2026_27": {
+        "interest": 11.8,
+        "overall_balance": -7.0,
+        "fuel_subsidy": 0.3
+      }
+    }
+  }
+}

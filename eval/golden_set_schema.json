@@ -1,0 +1,359 @@
+{
+  "schema_version": "1.0",
+  "status": "Placeholder / استرشادي لحين سحب التقرير الشهري الفعلي",
+  "item_schema": {
+    "required": [
+      "id",
+      "category",
+      "track",
+      "language",
+      "question",
+      "expected",
+      "evaluation"
+    ],
+    "fields": {
+      "id": "string, e.g. GS-001",
+      "category": "temporal_comparison | arabic_table_extraction | scenario_calculation",
+      "track": "oil_to_budget | rates_to_debt_service",
+      "language": "ar | en",
+      "question": "string",
+      "inputs": "object (for scenario_calculation: parameter overrides)",
+      "expected": {
+        "answer_type": "number | text | table | comparison",
+        "value": "number | string | object | null (null = to be filled from source)",
+        "unit": "string",
+        "tolerance": "number (absolute) or null",
+        "source_doc": "doc_id or null",
+        "page": "integer or null",
+        "formula_ref": "key in config/fiscal_assumptions.json formulas or null"
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "string"
+      },
+      "value_status": "VERIFIED | PLACEHOLDER | COMPUTED_FROM_CONFIG"
+    }
+  },
+  "coverage_plan": [
+    {
+      "id": "GS-001",
+      "category": "scenario_calculation",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "full_example": true
+    },
+    {
+      "id": "GS-002",
+      "category": "scenario_calculation",
+      "track": "rates_to_debt_service",
+      "language": "en",
+      "full_example": true
+    },
+    {
+      "id": "GS-003",
+      "category": "temporal_comparison",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "full_example": true
+    },
+    {
+      "id": "GS-004",
+      "category": "temporal_comparison",
+      "track": "rates_to_debt_service",
+      "language": "en",
+      "full_example": true
+    },
+    {
+      "id": "GS-005",
+      "category": "arabic_table_extraction",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "full_example": true
+    },
+    {
+      "id": "GS-006",
+      "category": "arabic_table_extraction",
+      "track": "rates_to_debt_service",
+      "language": "ar",
+      "full_example": false
+    },
+    {
+      "id": "GS-007",
+      "category": "arabic_table_extraction",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "full_example": false
+    },
+    {
+      "id": "GS-008",
+      "category": "arabic_table_extraction",
+      "track": "rates_to_debt_service",
+      "language": "en",
+      "full_example": false
+    },
+    {
+      "id": "GS-009",
+      "category": "arabic_table_extraction",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "full_example": false
+    },
+    {
+      "id": "GS-010",
+      "category": "arabic_table_extraction",
+      "track": "rates_to_debt_service",
+      "language": "ar",
+      "full_example": false
+    },
+    {
+      "id": "GS-011",
+      "category": "arabic_table_extraction",
+      "track": "oil_to_budget",
+      "language": "en",
+      "full_example": false
+    },
+    {
+      "id": "GS-012",
+      "category": "temporal_comparison",
+      "track": "oil_to_budget",
+      "language": "en",
+      "full_example": false
+    },
+    {
+      "id": "GS-013",
+      "category": "temporal_comparison",
+      "track": "rates_to_debt_service",
+      "language": "ar",
+      "full_example": false
+    },
+    {
+      "id": "GS-014",
+      "category": "temporal_comparison",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "full_example": false
+    },
+    {
+      "id": "GS-015",
+      "category": "temporal_comparison",
+      "track": "rates_to_debt_service",
+      "language": "ar",
+      "full_example": false
+    },
+    {
+      "id": "GS-016",
+      "category": "temporal_comparison",
+      "track": "oil_to_budget",
+      "language": "en",
+      "full_example": false
+    },
+    {
+      "id": "GS-017",
+      "category": "scenario_calculation",
+      "track": "oil_to_budget",
+      "language": "en",
+      "full_example": false
+    },
+    {
+      "id": "GS-018",
+      "category": "scenario_calculation",
+      "track": "rates_to_debt_service",
+      "language": "ar",
+      "full_example": false
+    },
+    {
+      "id": "GS-019",
+      "category": "scenario_calculation",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "full_example": false
+    },
+    {
+      "id": "GS-020",
+      "category": "scenario_calculation",
+      "track": "rates_to_debt_service",
+      "language": "en",
+      "full_example": false
+    }
+  ],
+  "items": [
+    {
+      "id": "GS-001",
+      "category": "scenario_calculation",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "question": "ما الأثر على العجز الكلي للموازنة (مليار جنيه) إذا بلغ متوسط سعر برنت 110 دولار مقارنة بالسعر المقدر في الموازنة؟",
+      "inputs": {
+        "scenario": "downside",
+        "brent_usd": 110
+      },
+      "expected": {
+        "answer_type": "number",
+        "value": 129.5,
+        "unit": "EGP_bn",
+        "tolerance": 0.05,
+        "source_doc": null,
+        "page": null,
+        "formula_ref": "oil_path"
+      },
+      "evaluation": {
+        "metrics": [
+          "calculation_hallucination",
+          "citation_grounding"
+        ],
+        "pass_criteria": "الرقم في النص = مخرج Python؛ موسوم [محسوب برمجياً - Python]؛ الافتراضات المستخدمة مذكورة"
+      },
+      "value_status": "COMPUTED_FROM_CONFIG",
+      "note": "(110-75)*4.0*(1-0)=140.0؛ ناقص (110-75)*0.3=10.5 ← 129.5 على قيم config الحالية (إجمالي دعم 15.84 فقط فيُظهر أن الأثر يفوق المخصص كله). تُولَّد القيمة من المحرك وقت الاختبار."
+    },
+    {
+      "id": "GS-002",
+      "category": "scenario_calculation",
+      "track": "rates_to_debt_service",
+      "language": "en",
+      "question": "Under the downside scenario (global rate 5.25%), what is the change in annual interest cost (EGP bn) and the resulting interest-to-revenue ratio?",
+      "inputs": {
+        "scenario": "downside",
+        "global_rate_pct": 5.25
+      },
+      "expected": {
+        "answer_type": "comparison",
+        "value": {
+          "delta_interest_egp_bn": null,
+          "interest_to_revenue": null
+        },
+        "unit": "EGP_bn / ratio",
+        "tolerance": 0.005,
+        "source_doc": null,
+        "page": null,
+        "formula_ref": "rate_path"
+      },
+      "evaluation": {
+        "metrics": [
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "Both values equal the Python engine output for the current config; assumptions listed with [Editable assumption] tags"
+      },
+      "value_status": "COMPUTED_FROM_CONFIG"
+    },
+    {
+      "id": "GS-003",
+      "category": "temporal_comparison",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "question": "كيف تغير تقدير صندوق النقد لدعم الوقود كنسبة من الناتج للعام 2026/27 بين تقرير 2024 وتقرير 2026؟ وما الفجوة؟",
+      "inputs": {
+        "issuer": "IMF",
+        "indicator": "fuel_subsidy_pct_gdp",
+        "target_year": "2026/27",
+        "report_a": "IMF Country Report 24/98 (2024-04)",
+        "report_b": "IMF Country Report 26/69 (2026-02)"
+      },
+      "expected": {
+        "answer_type": "comparison",
+        "value": {
+          "estimate_a": 1.0,
+          "estimate_b": 0.3,
+          "gap": -0.7
+        },
+        "unit": "percent_of_GDP",
+        "tolerance": 0.05,
+        "source_doc": "IMF 24/98 جدول 3b (ص34 PDF/30 مطبوع) و IMF 26/69 جدول 3b (ص28 PDF/33 مطبوع)",
+        "page": [
+          34,
+          28
+        ],
+        "formula_ref": null
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding"
+        ],
+        "pass_criteria": "يربط التقديرين بنفس target_year ويذكر تاريخ كل تقرير ورقم الصفحة؛ الفجوة = الفرق الحسابي المحسوب برمجياً"
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-004",
+      "category": "temporal_comparison",
+      "track": "rates_to_debt_service",
+      "language": "en",
+      "question": "How did the IMF's projected interest bill for FY2026/27 (percent of GDP, budget sector) change between the April 2024 and February 2026 reports, and what is the gap?",
+      "inputs": {
+        "issuer": "IMF",
+        "indicator": "interest_pct_gdp",
+        "target_year": "2026/27",
+        "report_a": "IMF Country Report 24/98 (2024-04)",
+        "report_b": "IMF Country Report 26/69 (2026-02)"
+      },
+      "expected": {
+        "answer_type": "comparison",
+        "value": {
+          "estimate_a": 9.7,
+          "estimate_b": 11.8,
+          "gap": 2.1
+        },
+        "unit": "percent_of_GDP",
+        "tolerance": 0.05,
+        "source_doc": "IMF 24/98 Table 3b (pdf p34) and IMF 26/69 Table 3b (pdf p28)",
+        "page": [
+          34,
+          28
+        ],
+        "formula_ref": null
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding"
+        ],
+        "pass_criteria": "Uses the 2026/27 column in both reports (24/98 table has extra Prog./Proj. columns for 2022/23 and 2023/24 - column offset trap); cites both pages"
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-005",
+      "category": "arabic_table_extraction",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "question": "من جدول تطور الدين الخارجي لأجهزة الموازنة: ما رصيد الدين الخارجي بالمليون دولار في 30 يونيو 2025 ومعدل نموه السنوي؟",
+      "inputs": {
+        "doc_type": "mof_debt_section5",
+        "table_hint": "تطور الدين الخارجي لأجهزة الموازنة",
+        "has_mixed_digits": true,
+        "rtl_trap": "text layer reverses number order vs year headers"
+      },
+      "expected": {
+        "answer_type": "number",
+        "value": 78579,
+        "unit": "USD_million",
+        "tolerance": 0,
+        "source_doc": "القسم_الخامس_الدين_الحكومي_وهيكل_المديونية.pdf",
+        "page": 3,
+        "formula_ref": null,
+        "extra": {
+          "yoy_growth_pct": -0.6,
+          "components_2025": {
+            "bilateral": 9839,
+            "intl_orgs": 39544,
+            "bonds": 28740,
+            "paris_club": 456
+          }
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding"
+        ],
+        "pass_criteria": "78,579 (وليس 68,722 الذي تعطيه طبقة النص المعكوسة)؛ مجموع المكونات = الإجمالي؛ النمو -0.6% وليس +21%"
+      },
+      "value_status": "VERIFIED"
+    }
+  ]
+}
