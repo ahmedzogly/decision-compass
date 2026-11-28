@@ -2,9 +2,10 @@
 
 ## الحالة العامة
 
-- **المرحلة الحالية المكتملة:** المرحلة 3A — مولّد التقرير السياساتي الهيكلي (7 كتل)، المحرر الجزئي للفقرات، وتكامل الـ Guardrail وسجل المراجعة.
-- **حالة الاختبارات الآلية:** `py -3.13 -m pytest -v` ← **25 passed** (`8` في `tests/test_engine.py` + `9` في `tests/test_rag_and_temporal.py` + `8` في `tests/test_reports.py`؛ أُعيد التحقق بعد إصلاح اختصار الملخص التنفيذي).
-- **نطاق الـ MVP النشط:** مساران رأسيان (`oil_to_budget` و`rates_to_debt_service`) مع تتبع سببي، استرجاع هجين، مقارنة زمنية، وتوليد/تحرير تقارير رسمية محروسة بـ Guardrail.
+- **المرحلة الحالية المكتملة:** المرحلة 4 — استكمال المجموعة الذهبية وبناء محرك التقييم الآلي؛ بقي التحقق البصري النهائي للواجهة وجمع خط أساس يدوي لزمن المذكرة.
+- **حالة الاختبارات الآلية:** `py -3.13 -m pytest -v` ← **28 passed** (`9` في `tests/test_engine.py` + `2` في `tests/test_evaluation.py` + `9` في `tests/test_rag_and_temporal.py` + `8` في `tests/test_reports.py`).
+- **آخر تقييم Golden Set:** `py -3.13 eval/run_evaluation.py` ← **20/20 PASS**؛ الدقة الرقمية **100%**، إسناد المصادر **100% (14/14)**، هلوسة الحساب **0.0%**، ومتوسط التنفيذ والتوليد **2.91 ms/سؤال**.
+- **نطاق الـ MVP النشط:** مساران رأسيان (`oil_to_budget` و`rates_to_debt_service`) مع واجهة عربية لأشرطة السيناريوهات والمقارنة الزمنية ومحرر التقرير وسجل الحوكمة.
 
 ---
 
@@ -28,19 +29,33 @@
     - بناء المحرر الجزئي `edit_section` بالإجراءات (`shorten`, `deepen`, `custom_note`) مع حفظ `before_hash` و`after_hash` في `audit_log.jsonl`.
   - إضافة نقاط FastAPI الجديدة (`POST /reports/generate`, `POST /reports/edit-section`, `GET /audit/logs`) وتحديث `docs/API_AND_DATA_CONTRACT.md`.
   - كتابة وتشغيل اختبارات `tests/test_reports.py` (**25 اختباراً ناجحاً** إجمالاً).
-- [ ] **المرحلة 3B: الواجهة التفاعلية (Frontend / Dashboard) وتقييم Golden Set الكامل** *(الخطوة القادمة)*
-  - بناء واجهة المستخدم التفاعلية لعرض السيناريوهات، المسار السببي، المقارنة الزمنية، محرر الكتل السبع، ولوحة حوكمة `audit_log.jsonl`.
-  - استكمال باقي عناصر `eval/golden_set_schema.json` وتشغيل التقييم النهائي.
+- [x] **المرحلة 3B-UI: الواجهة التفاعلية (Streamlit + Plotly)**
+  - إنشاء `ui/app.py` بأربع تبويبات RTL للسيناريوهات والسببية، المقارنة الزمنية، محرر التقرير ذي الكتل السبع، والحوكمة.
+  - ربط التفاعلات بنقاط FastAPI عبر `httpx`، وتمرير sliders كـ `overrides` دون تعديل ملفات الافتراضات.
+  - إضافة `GET /guardrail/gs-005` ليعرض نتائج `verify_table_integrity` من بيانات المصدر، وتوثيقه واختباره.
+  - إضافة الاعتماديات وتعليمات تشغيل Backend وFrontend في `README.md` (**26 اختباراً ناجحاً**).
+- [x] **المرحلة 4: استكمال المجموعة الذهبية ومحرك التقييم الآلي**
+  - استكمال `eval/golden_set_schema.json` إلى 20 سؤالاً (10 للطاقة و10 للفائدة؛ 7 مقارنة زمنية و7 استخراج و6 سيناريوهات).
+  - بناء `eval/run_evaluation.py` لتشغيل FiscalEngine وTemporalComparator وHybridRetriever وGuardrail وتصدير `eval/EVALUATION_RESULTS.md`.
+  - النتائج: 20/20 PASS، Numerical Accuracy 100%، Citation Grounding 100%، Calculation Hallucination Rate 0.0%، ومتوسط 2.91 ms/سؤال.
+  - إضافة اختبارين في `tests/test_evaluation.py`؛ اجتاز كامل pytest **28 اختباراً**.
+- [ ] **التحقق البصري وجمع خط أساس Time-to-Brief** *(الخطوة القادمة)*
+  - مراجعة الواجهة مع FastAPI قيد التشغيل والتحقق من تدفق التبويبات أمام لجنة التحكيم.
+  - قياس زمن إعداد مذكرة مماثلة يدوياً قبل ادعاء نسبة خفض Time-to-Brief.
 
 ---
 
 ## Next Session Handoff (نقطة التسليم للجلسة القادمة)
 
 ### 1. الملفات الجاهزة والمختبرة الآن
+- `ui/app.py` — لوحة Streamlit/Plotly بأربع تبويبات، RTL، وطلبات `httpx` مع معالجة واضحة لغياب Backend.
 - `engine/report_synthesizer.py` — توليد التقرير ذي الـ 7 كتل والمحرر الجزئي المحروس بـ `Guardrail` وقارئ سجل الحوكمة `read_audit_logs`.
-- `engine/fiscal_engine.py`, `engine/causal_engine.py`, `engine/temporal_comparator.py`, `engine/guardrail.py`, `rag/hybrid_retriever.py` — جميع محركات الخلفية مكتملة.
-- `api/main.py` — **10 نقاط نهاية FastAPI** جاهزة وموثقة في `docs/API_AND_DATA_CONTRACT.md`.
-- `tests/` (`test_engine.py`, `test_rag_and_temporal.py`, `test_reports.py`) — **25 اختباراً آلياً ناجحاً**.
+- `engine/fiscal_engine.py`, `engine/causal_engine.py`, `engine/temporal_comparator.py`, `engine/guardrail.py`, `rag/hybrid_retriever.py` — محركات الخلفية.
+- `api/main.py` — **11 نقطة نهاية FastAPI**، بما فيها `/guardrail/gs-005`، موثقة في `docs/API_AND_DATA_CONTRACT.md`.
+- `README.md` و`requirements.txt` — تعليمات التشغيل والاعتماديات الأمامية.
+- `eval/golden_set_schema.json`, `eval/run_evaluation.py`, `eval/EVALUATION_RESULTS.md` — Golden Set مكتمل ومحرك التقييم وتقرير النتائج.
+- `tests/test_evaluation.py` — اختبار اكتمال التغطية وعدم تراجع نتائج المجموعة الذهبية.
+- `tests/` (`test_engine.py`, `test_evaluation.py`, `test_rag_and_temporal.py`, `test_reports.py`) — **28 اختباراً آلياً ناجحاً**.
 
 ### 2. البيانات التي ما زالت `PROXY` أو `FALLBACK_ASSUMPTION` أو `NEEDS_INPUT` في `config/fiscal_assumptions.json`
 - `interest_payments_budget`: `value = null`, `status = NEEDS_INPUT` (البديل النشط: `interest_payments_proxy = 2298.0` بحالة `PROXY`).
@@ -49,4 +64,4 @@
 - معاملات `elasticities` الموسومة `PLACEHOLDER` أو `USER_PROVIDED_UNVERIFIED`.
 
 ### 3. المهمة التالية مباشرة
-البدء في **المرحلة 3B**: بناء الواجهة الأمامية التفاعلية (Frontend) لربط نقاط FastAPI العشر (شريط تعديل الافتراضات، رسوم السيناريوهات، تتبع السببية، المحرر الجزئي للتقارير، وسجل الحوكمة `GET /audit/logs`) واستكمال تقييم `Golden Set`.
+إجراء مراجعة مرئية للواجهة مع تشغيل FastAPI وStreamlit في نافذتين طرفيتين، وجمع baseline يدوي لمذكرة مماثلة حتى يمكن قياس خفض Time-to-Brief.

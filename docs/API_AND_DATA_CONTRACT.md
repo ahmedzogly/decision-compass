@@ -251,3 +251,9 @@
 ### `POST /guardrail/verify-text`
 
 يتحقق من جميع الأرقام والنسب في `generated_text` (بعد توحيد الأرقام العربية `٠–٩` إلى `0–9`) ويقارنها بقائمة `allowed_numbers` ضمن `tolerance`.
+
+---
+
+### `GET /guardrail/gs-005`
+
+يعيد فحص حالة GS-005 من بيانات `data/extracted/source_extracts.json` مباشرةً عبر `verify_table_integrity`: القراءة المعكوسة (68,722 مليون دولار) تُرفض بسبب فشل المطابقة الإجمالية وفحص FX/RTL، بينما القراءة الموثقة (78,579 مليون دولار) تجتاز الفحص. يتضمن الرد مرجع الصفحة (`pdf_page`, `printed_page`) وحالتي Guardrail للعرض في لوحة الحوكمة.

@@ -6,3 +6,5 @@ httpx>=0.25.0
 numpy>=1.26.0
 scikit-learn>=1.4.0
 pypdf>=5.0.0
+streamlit>=1.45.0
+plotly>=5.24.0

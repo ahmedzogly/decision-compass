@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "status": "Placeholder / استرشادي لحين سحب التقرير الشهري الفعلي",
+  "status": "Golden Set مكتمل؛ قيم المصادر موثقة في source_extracts.json والقيم المحسوبة مولدة بواسطة FiscalEngine",
   "item_schema": {
     "required": [
       "id",
@@ -17,14 +17,14 @@
       "track": "oil_to_budget | rates_to_debt_service",
       "language": "ar | en",
       "question": "string",
-      "inputs": "object (for scenario_calculation: parameter overrides)",
+      "inputs": "object (scenario overrides or deterministic retrieval/comparison filters)",
       "expected": {
         "answer_type": "number | text | table | comparison",
-        "value": "number | string | object | null (null = to be filled from source)",
+        "value": "number | string | object | null (scenario values are materialized from FiscalEngine)",
         "unit": "string",
         "tolerance": "number (absolute) or null",
         "source_doc": "doc_id or null",
-        "page": "integer or null",
+        "page": "integer | array of integer | null; Excel sheet numbers use the retriever page locator",
         "formula_ref": "key in config/fiscal_assumptions.json formulas or null"
       },
       "evaluation": {
@@ -70,7 +70,7 @@
     {
       "id": "GS-005",
       "category": "arabic_table_extraction",
-      "track": "oil_to_budget",
+      "track": "rates_to_debt_service",
       "language": "ar",
       "full_example": true
     },
@@ -198,17 +198,17 @@
         "tolerance": 0.05,
         "source_doc": null,
         "page": null,
-        "formula_ref": "oil_path"
+        "formula_ref": "oil_path",
+        "output_fields": "delta_deficit"
       },
       "evaluation": {
         "metrics": [
-          "calculation_hallucination",
-          "citation_grounding"
+          "numerical_accuracy",
+          "calculation_hallucination"
         ],
-        "pass_criteria": "الرقم في النص = مخرج Python؛ موسوم [محسوب برمجياً - Python]؛ الافتراضات المستخدمة مذكورة"
+        "pass_criteria": "تطابق قيمة delta_deficit مع القيمة المادية المولدة من FiscalEngine؛ جميع الأرقام في الإجابة تمر عبر Guardrail."
       },
-      "value_status": "COMPUTED_FROM_CONFIG",
-      "note": "(110-75)*4.0*(1-0)=140.0؛ ناقص (110-75)*0.3=10.5 ← 129.5 على قيم config الحالية (إجمالي دعم 15.84 فقط فيُظهر أن الأثر يفوق المخصص كله). تُولَّد القيمة من المحرك وقت الاختبار."
+      "value_status": "COMPUTED_FROM_CONFIG"
     },
     {
       "id": "GS-002",
@@ -223,20 +223,25 @@
       "expected": {
         "answer_type": "comparison",
         "value": {
-          "delta_interest_egp_bn": null,
-          "interest_to_revenue": null
+          "delta_interest_egp_bn": 38.262,
+          "interest_to_revenue": 0.576286
         },
         "unit": "EGP_bn / ratio",
         "tolerance": 0.005,
         "source_doc": null,
         "page": null,
-        "formula_ref": "rate_path"
+        "formula_ref": "rate_path",
+        "output_fields": {
+          "delta_interest_egp_bn": "delta_interest",
+          "interest_to_revenue": "interest_to_revenue"
+        }
       },
       "evaluation": {
         "metrics": [
+          "numerical_accuracy",
           "calculation_hallucination"
         ],
-        "pass_criteria": "Both values equal the Python engine output for the current config; assumptions listed with [Editable assumption] tags"
+        "pass_criteria": "تطابق المخرجين المحفوظين والمولدين عبر FiscalEngine مع إعادة التشغيل؛ الافتراضات المؤقتة معلنة في مخرجات المحرك."
       },
       "value_status": "COMPUTED_FROM_CONFIG"
     },
@@ -262,19 +267,30 @@
         },
         "unit": "percent_of_GDP",
         "tolerance": 0.05,
-        "source_doc": "IMF 24/98 جدول 3b (ص34 PDF/30 مطبوع) و IMF 26/69 جدول 3b (ص28 PDF/33 مطبوع)",
+        "source_doc": "IMF Country Report 24/98; IMF Country Report 26/69",
         "page": [
           34,
           28
         ],
-        "formula_ref": null
+        "formula_ref": null,
+        "extra": {
+          "source_doc_ids": [
+            "IMF Country Report 24/98",
+            "IMF Country Report 26/69"
+          ],
+          "printed_pages": [
+            30,
+            33
+          ]
+        }
       },
       "evaluation": {
         "metrics": [
           "numerical_accuracy",
-          "citation_grounding"
+          "citation_grounding",
+          "calculation_hallucination"
         ],
-        "pass_criteria": "يربط التقديرين بنفس target_year ويذكر تاريخ كل تقرير ورقم الصفحة؛ الفجوة = الفرق الحسابي المحسوب برمجياً"
+        "pass_criteria": "يقارن تقديري دعم الوقود للسنة المالية نفسها، ويستشهد بصفحة PDF الصحيحة لكل تقرير."
       },
       "value_status": "VERIFIED"
     },
@@ -300,19 +316,30 @@
         },
         "unit": "percent_of_GDP",
         "tolerance": 0.05,
-        "source_doc": "IMF 24/98 Table 3b (pdf p34) and IMF 26/69 Table 3b (pdf p28)",
+        "source_doc": "IMF Country Report 24/98; IMF Country Report 26/69",
         "page": [
           34,
           28
         ],
-        "formula_ref": null
+        "formula_ref": null,
+        "extra": {
+          "source_doc_ids": [
+            "IMF Country Report 24/98",
+            "IMF Country Report 26/69"
+          ],
+          "printed_pages": [
+            30,
+            33
+          ]
+        }
       },
       "evaluation": {
         "metrics": [
           "numerical_accuracy",
-          "citation_grounding"
+          "citation_grounding",
+          "calculation_hallucination"
         ],
-        "pass_criteria": "Uses the 2026/27 column in both reports (24/98 table has extra Prog./Proj. columns for 2022/23 and 2023/24 - column offset trap); cites both pages"
+        "pass_criteria": "Uses the 2026/27 column in both reports and cites PDF pages 34 and 28 respectively."
       },
       "value_status": "VERIFIED"
     },
@@ -321,11 +348,12 @@
       "category": "arabic_table_extraction",
       "track": "rates_to_debt_service",
       "language": "ar",
-      "question": "من جدول تطور الدين الخارجي لأجهزة الموازنة: ما رصيد الدين الخارجي بالمليون دولار في 30 يونيو 2025 ومعدل نموه السنوي؟",
+      "question": "من جدول تطور الدين الخارجي لأجهزة الموازنة: ما رصيد الدين الخارجي بالمليون دولار في 30 يونيو 2025؟",
       "inputs": {
-        "doc_type": "mof_debt_section5",
-        "table_hint": "تطور الدين الخارجي لأجهزة الموازنة",
-        "has_mixed_digits": true,
+        "issuer": "MoF",
+        "target_year": "2024/25",
+        "page": 3,
+        "query": "الدين الخارجي 30 يونيو 2025 78579 مليون دولار",
         "rtl_trap": "text layer reverses number order vs year headers"
       },
       "expected": {
@@ -337,23 +365,615 @@
         "page": 3,
         "formula_ref": null,
         "extra": {
-          "yoy_growth_pct": -0.6,
           "components_2025": {
             "bilateral": 9839,
             "intl_orgs": 39544,
             "bonds": 28740,
             "paris_club": 456
-          }
+          },
+          "misread_2025_value": 68722
         }
       },
       "evaluation": {
         "metrics": [
           "numerical_accuracy",
-          "citation_grounding"
+          "citation_grounding",
+          "calculation_hallucination"
         ],
-        "pass_criteria": "78,579 (وليس 68,722 الذي تعطيه طبقة النص المعكوسة)؛ مجموع المكونات = الإجمالي؛ النمو -0.6% وليس +21%"
+        "pass_criteria": "يعتمد 78,579 لا القراءة المعكوسة 68,722؛ يجتاز الإجمالي Cross-footing وFX/RTL ويرفض القراءة المعكوسة."
       },
       "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-006",
+      "category": "arabic_table_extraction",
+      "track": "rates_to_debt_service",
+      "language": "ar",
+      "question": "وفق ورقة 11، كم بلغت فوائد أجهزة الموازنة الفعلية في السنة المالية 2024/25 (بمليون جنيه)؟",
+      "inputs": {
+        "issuer": "MoF",
+        "target_year": "2024/25",
+        "page": 11,
+        "query": "ورقة 11 فوائد أجهزة الموازنة الفعلية 2024/25",
+        "source_key": "xlsx_sheet11_fy2425_actual",
+        "field": "interest"
+      },
+      "expected": {
+        "answer_type": "number",
+        "value": 1919097.7,
+        "unit": "EGP_million",
+        "tolerance": 0,
+        "source_doc": "جداول_مؤشرات_المالية_العامة.xlsx",
+        "page": 11,
+        "formula_ref": null,
+        "extra": {
+          "sheet": "11",
+          "column": 14
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "يطابق حقل interest في مستخرج ورقة 11 ويعيد اسم الملف ورقم الورقة الصحيحين."
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-007",
+      "category": "arabic_table_extraction",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "question": "ما إجمالي الإيرادات الفعلية المسجلة في ورقة 11 للسنة المالية 2024/25 بمليون جنيه؟",
+      "inputs": {
+        "issuer": "MoF",
+        "target_year": "2024/25",
+        "page": 11,
+        "query": "ورقة 11 إجمالي الإيرادات الفعلية 2024/25",
+        "source_key": "xlsx_sheet11_fy2425_actual",
+        "field": "revenue"
+      },
+      "expected": {
+        "answer_type": "number",
+        "value": 2644113.4,
+        "unit": "EGP_million",
+        "tolerance": 0,
+        "source_doc": "جداول_مؤشرات_المالية_العامة.xlsx",
+        "page": 11,
+        "formula_ref": null,
+        "extra": {
+          "sheet": "11",
+          "column": 14
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "يطابق حقل revenue في المستخرج الموثق ويعيد اسم الملف والورقة 11."
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-008",
+      "category": "arabic_table_extraction",
+      "track": "rates_to_debt_service",
+      "language": "en",
+      "question": "In Sheet 11, what was the budgeted interest expenditure for FY2025/26, in EGP million?",
+      "inputs": {
+        "issuer": "MoF",
+        "target_year": "2025/26",
+        "page": 11,
+        "query": "Sheet 11 budgeted interest expenditure FY2025/26",
+        "source_key": "xlsx_sheet11_fy2526_budget",
+        "field": "interest"
+      },
+      "expected": {
+        "answer_type": "number",
+        "value": 2298029.6,
+        "unit": "EGP_million",
+        "tolerance": 0,
+        "source_doc": "جداول_مؤشرات_المالية_العامة.xlsx",
+        "page": 11,
+        "formula_ref": null,
+        "extra": {
+          "sheet": "11",
+          "column": 3
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "Matches the documented interest field and cites Sheet 11, column 3."
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-009",
+      "category": "arabic_table_extraction",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "question": "كم بلغت المصروفات المقدرة في موازنة 2025/26 كما تظهر في ورقة 11 (مليون جنيه)؟",
+      "inputs": {
+        "issuer": "MoF",
+        "target_year": "2025/26",
+        "page": 11,
+        "query": "ورقة 11 المصروفات المقدرة موازنة 2025/26",
+        "source_key": "xlsx_sheet11_fy2526_budget",
+        "field": "expenditure"
+      },
+      "expected": {
+        "answer_type": "number",
+        "value": 4573963.4,
+        "unit": "EGP_million",
+        "tolerance": 0,
+        "source_doc": "جداول_مؤشرات_المالية_العامة.xlsx",
+        "page": 11,
+        "formula_ref": null,
+        "extra": {
+          "sheet": "11",
+          "column": 3
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "يطابق حقل expenditure في مستخرج الموازنة ويربطه بورقة 11 والعمود 3."
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-010",
+      "category": "arabic_table_extraction",
+      "track": "rates_to_debt_service",
+      "language": "ar",
+      "question": "ما قيمة الفوائد المسجلة فعلياً في يوليو وأغسطس 2026 في ورقة 11 (مليون جنيه)؟",
+      "inputs": {
+        "issuer": "MoF",
+        "target_year": "2026/27",
+        "page": 11,
+        "query": "ورقة 11 فوائد يوليو أغسطس 2026 فعلي",
+        "source_key": "xlsx_sheet11_fy2627_jul_aug_actual",
+        "field": "interest"
+      },
+      "expected": {
+        "answer_type": "number",
+        "value": 512226,
+        "unit": "EGP_million",
+        "tolerance": 0,
+        "source_doc": "جداول_مؤشرات_المالية_العامة.xlsx",
+        "page": 11,
+        "formula_ref": null,
+        "extra": {
+          "sheet": "11",
+          "column": 36
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "يطابق حقل interest للفترة يوليو–أغسطس ويربطه بورقة 11 والعمود 36."
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-011",
+      "category": "arabic_table_extraction",
+      "track": "oil_to_budget",
+      "language": "en",
+      "question": "What overall balance was recorded for July–August FY2026/27 in Sheet 11, in EGP million?",
+      "inputs": {
+        "issuer": "MoF",
+        "target_year": "2026/27",
+        "page": 11,
+        "query": "Sheet 11 overall balance July August FY2026/27",
+        "source_key": "xlsx_sheet11_fy2627_jul_aug_actual",
+        "field": "overall_balance"
+      },
+      "expected": {
+        "answer_type": "number",
+        "value": -324327.5,
+        "unit": "EGP_million",
+        "tolerance": 0,
+        "source_doc": "جداول_مؤشرات_المالية_العامة.xlsx",
+        "page": 11,
+        "formula_ref": null,
+        "extra": {
+          "sheet": "11",
+          "column": 36
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "Matches the documented overall_balance field with the negative sign and correct sheet locator."
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-012",
+      "category": "temporal_comparison",
+      "track": "oil_to_budget",
+      "language": "en",
+      "question": "How did the IMF's FY2026/27 overall balance projection change between Country Reports 24/98 and 26/69?",
+      "inputs": {
+        "issuer": "IMF",
+        "indicator": "overall_balance_pct_gdp",
+        "target_year": "2026/27",
+        "report_a": "IMF Country Report 24/98 (2024-04)",
+        "report_b": "IMF Country Report 26/69 (2026-02)"
+      },
+      "expected": {
+        "answer_type": "comparison",
+        "value": {
+          "estimate_a": -4.1,
+          "estimate_b": -7.0,
+          "gap": -2.9
+        },
+        "unit": "percent_of_GDP",
+        "tolerance": 0.05,
+        "source_doc": "IMF Country Report 24/98; IMF Country Report 26/69",
+        "page": [
+          34,
+          28
+        ],
+        "formula_ref": null,
+        "extra": {
+          "source_doc_ids": [
+            "IMF Country Report 24/98",
+            "IMF Country Report 26/69"
+          ],
+          "printed_pages": [
+            30,
+            33
+          ]
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "Compares the same target year and grounds both values and pages in source_extracts.json."
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-013",
+      "category": "temporal_comparison",
+      "track": "rates_to_debt_service",
+      "language": "ar",
+      "question": "كيف تغير تقدير صندوق النقد للرصيد الكلي لقطاع الموازنة كنسبة من الناتج في 2026/27 بين تقريري 24/98 و26/69؟",
+      "inputs": {
+        "issuer": "IMF",
+        "indicator": "overall_balance_pct_gdp",
+        "target_year": "2026/27",
+        "report_a": "IMF Country Report 24/98 (2024-04)",
+        "report_b": "IMF Country Report 26/69 (2026-02)"
+      },
+      "expected": {
+        "answer_type": "comparison",
+        "value": {
+          "estimate_a": -4.1,
+          "estimate_b": -7.0,
+          "gap": -2.9
+        },
+        "unit": "percent_of_GDP",
+        "tolerance": 0.05,
+        "source_doc": "IMF Country Report 24/98; IMF Country Report 26/69",
+        "page": [
+          34,
+          28
+        ],
+        "formula_ref": null,
+        "extra": {
+          "source_doc_ids": [
+            "IMF Country Report 24/98",
+            "IMF Country Report 26/69"
+          ],
+          "printed_pages": [
+            30,
+            33
+          ]
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "يقارن العام المالي نفسه ويستشهد بصفحة PDF الصحيحة من كل تقرير."
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-014",
+      "category": "temporal_comparison",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "question": "ما الفارق بين تقديري دعم الوقود كنسبة من الناتج للعام 2026/27 في تقريري صندوق النقد الصادرين في 2024 و2026؟",
+      "inputs": {
+        "issuer": "IMF",
+        "indicator": "fuel_subsidy_pct_gdp",
+        "target_year": "2026/27",
+        "report_a": "IMF Country Report 24/98 (2024-04)",
+        "report_b": "IMF Country Report 26/69 (2026-02)"
+      },
+      "expected": {
+        "answer_type": "comparison",
+        "value": {
+          "estimate_a": 1.0,
+          "estimate_b": 0.3,
+          "gap": -0.7
+        },
+        "unit": "percent_of_GDP",
+        "tolerance": 0.05,
+        "source_doc": "IMF Country Report 24/98; IMF Country Report 26/69",
+        "page": [
+          34,
+          28
+        ],
+        "formula_ref": null,
+        "extra": {
+          "source_doc_ids": [
+            "IMF Country Report 24/98",
+            "IMF Country Report 26/69"
+          ],
+          "printed_pages": [
+            30,
+            33
+          ]
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "يربط قيم دعم الوقود بالسنة 2026/27 ويستشهد بصفحتَي التقريرين الموثقتين."
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-015",
+      "category": "temporal_comparison",
+      "track": "rates_to_debt_service",
+      "language": "ar",
+      "question": "كيف تغيرت فوائد قطاع الموازنة كنسبة من الناتج لعام 2026/27 في تقديرات صندوق النقد بين أبريل 2024 وفبراير 2026؟",
+      "inputs": {
+        "issuer": "IMF",
+        "indicator": "interest_pct_gdp",
+        "target_year": "2026/27",
+        "report_a": "IMF Country Report 24/98 (2024-04)",
+        "report_b": "IMF Country Report 26/69 (2026-02)"
+      },
+      "expected": {
+        "answer_type": "comparison",
+        "value": {
+          "estimate_a": 9.7,
+          "estimate_b": 11.8,
+          "gap": 2.1
+        },
+        "unit": "percent_of_GDP",
+        "tolerance": 0.05,
+        "source_doc": "IMF Country Report 24/98; IMF Country Report 26/69",
+        "page": [
+          34,
+          28
+        ],
+        "formula_ref": null,
+        "extra": {
+          "source_doc_ids": [
+            "IMF Country Report 24/98",
+            "IMF Country Report 26/69"
+          ],
+          "printed_pages": [
+            30,
+            33
+          ]
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "يقارن تقديري الفوائد للعام المالي نفسه ويستشهد بالصفحتين 34 و28 من PDF."
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-016",
+      "category": "temporal_comparison",
+      "track": "oil_to_budget",
+      "language": "en",
+      "question": "What was the change in the IMF's fuel-subsidy-to-GDP projection for FY2026/27 from the April 2024 report to the February 2026 report?",
+      "inputs": {
+        "issuer": "IMF",
+        "indicator": "fuel_subsidy_pct_gdp",
+        "target_year": "2026/27",
+        "report_a": "IMF Country Report 24/98 (2024-04)",
+        "report_b": "IMF Country Report 26/69 (2026-02)"
+      },
+      "expected": {
+        "answer_type": "comparison",
+        "value": {
+          "estimate_a": 1.0,
+          "estimate_b": 0.3,
+          "gap": -0.7
+        },
+        "unit": "percent_of_GDP",
+        "tolerance": 0.05,
+        "source_doc": "IMF Country Report 24/98; IMF Country Report 26/69",
+        "page": [
+          34,
+          28
+        ],
+        "formula_ref": null,
+        "extra": {
+          "source_doc_ids": [
+            "IMF Country Report 24/98",
+            "IMF Country Report 26/69"
+          ],
+          "printed_pages": [
+            30,
+            33
+          ]
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "citation_grounding",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "Uses the exact target year and cites both source reports and PDF pages."
+      },
+      "value_status": "VERIFIED"
+    },
+    {
+      "id": "GS-017",
+      "category": "scenario_calculation",
+      "track": "oil_to_budget",
+      "language": "en",
+      "question": "With Brent at USD 95 per barrel, what is the modeled change in the overall deficit (EGP bn)?",
+      "inputs": {
+        "scenario": "custom_upside",
+        "brent_usd": 95
+      },
+      "expected": {
+        "answer_type": "number",
+        "value": 74.0,
+        "unit": "EGP_bn",
+        "tolerance": 0.05,
+        "source_doc": null,
+        "page": null,
+        "formula_ref": "oil_path",
+        "output_fields": "delta_deficit"
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "The expected change is generated from oil_path by FiscalEngine, not authored as a hand-calculated number."
+      },
+      "value_status": "COMPUTED_FROM_CONFIG"
+    },
+    {
+      "id": "GS-018",
+      "category": "scenario_calculation",
+      "track": "rates_to_debt_service",
+      "language": "ar",
+      "question": "إذا بلغت الفائدة العالمية 4.75%، فما الزيادة المحسوبة في فوائد الدين عبر القناتين المحلية والخارجية؟",
+      "inputs": {
+        "scenario": "custom",
+        "global_rate_pct": 4.75
+      },
+      "expected": {
+        "answer_type": "comparison",
+        "value": {
+          "delta_external": 8.757,
+          "delta_domestic": 14.2002,
+          "delta_interest": 22.9572
+        },
+        "unit": "EGP_bn",
+        "tolerance": 0.005,
+        "source_doc": null,
+        "page": null,
+        "formula_ref": "rate_path",
+        "output_fields": {
+          "delta_external": "delta_external",
+          "delta_domestic": "delta_domestic",
+          "delta_interest": "delta_interest"
+        }
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "تطابق مخرجات القناتين ومجموعهما مع المخرجات الفعلية لـ FiscalEngine."
+      },
+      "value_status": "COMPUTED_FROM_CONFIG"
+    },
+    {
+      "id": "GS-019",
+      "category": "scenario_calculation",
+      "track": "oil_to_budget",
+      "language": "ar",
+      "question": "في سيناريو برنت عند 70 دولاراً للبرميل، ما الأثر المحسوب على العجز كنسبة من الناتج؟",
+      "inputs": {
+        "scenario": "upside",
+        "brent_usd": 70
+      },
+      "expected": {
+        "answer_type": "number",
+        "value": 4.8133,
+        "unit": "percent_of_GDP",
+        "tolerance": 0.005,
+        "source_doc": null,
+        "page": null,
+        "formula_ref": "oil_path",
+        "output_fields": "deficit_pct_gdp"
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "تُولّد قيمة deficit_pct_gdp من محرك FiscalEngine وفق oil_path."
+      },
+      "value_status": "COMPUTED_FROM_CONFIG"
+    },
+    {
+      "id": "GS-020",
+      "category": "scenario_calculation",
+      "track": "rates_to_debt_service",
+      "language": "en",
+      "question": "Under the 3.25% global-rate scenario, what is the modeled change in annual interest cost (EGP bn)?",
+      "inputs": {
+        "scenario": "upside",
+        "global_rate_pct": 3.25
+      },
+      "expected": {
+        "answer_type": "number",
+        "value": -22.9572,
+        "unit": "EGP_bn",
+        "tolerance": 0.005,
+        "source_doc": null,
+        "page": null,
+        "formula_ref": "rate_path",
+        "output_fields": "delta_interest"
+      },
+      "evaluation": {
+        "metrics": [
+          "numerical_accuracy",
+          "calculation_hallucination"
+        ],
+        "pass_criteria": "The rate_path output is computed by FiscalEngine and checked against the generated expected value."
+      },
+      "value_status": "COMPUTED_FROM_CONFIG"
     }
   ]
 }

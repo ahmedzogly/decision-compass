@@ -121,6 +121,21 @@ def test_gs005_table_integrity_valid_and_rtl_reversed() -> None:
     assert len(reversed_rtl["errors"]) == 2
 
 
+def test_gs005_fastapi_endpoint_uses_source_extracts() -> None:
+    """The governance endpoint rejects the reversed reading and accepts the verified one."""
+    client = TestClient(app)
+
+    response = client.get("/guardrail/gs-005")
+
+    assert response.status_code == 200
+    readings = response.json()["readings"]
+    assert readings["rtl_reversed"]["total_usd_m"] == 68722
+    assert readings["rtl_reversed"]["guardrail"]["passed"] is False
+    assert readings["verified"]["total_usd_m"] == 78579
+    assert readings["verified"]["guardrail"]["passed"] is True
+    assert response.json()["source"]["pdf_page"] == 3
+
+
 def test_verify_report_numbers_grounded_and_hallucinated() -> None:
     """verify_report_numbers accepts grounded Arabic/English numbers and flags hallucinations."""
     allowed = [110, 129.5, 5.51]

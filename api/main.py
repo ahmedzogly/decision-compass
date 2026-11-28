@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
@@ -9,10 +10,10 @@ from pydantic import BaseModel, Field
 
 from engine.causal_engine import CausalEngine
 from engine.fiscal_engine import FiscalEngine
-from engine.guardrail import verify_report_numbers
+from engine.guardrail import verify_report_numbers, verify_table_integrity
 from engine.report_synthesizer import ReportSynthesizer, read_audit_logs
 from engine.temporal_comparator import TemporalComparator
-from rag.hybrid_retriever import get_default_retriever
+from rag.hybrid_retriever import DEFAULT_EXTRACTS_PATH, get_default_retriever
 
 app = FastAPI(
     title="Decision Compass API (بوصلة القرار)",
@@ -217,6 +218,56 @@ def reports_edit_section(request: ReportEditSectionRequest) -> dict[str, Any]:
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/guardrail/gs-005")
+def guardrail_gs005() -> dict[str, Any]:
+    """Run the GS-005 reversed-RTL debt reading against source-extract data."""
+    with DEFAULT_EXTRACTS_PATH.open("r", encoding="utf-8") as extracts_file:
+        extracts = json.load(extracts_file)
+
+    debt_source = extracts["sec5_external_debt_usd_m"]
+    valid_row = debt_source["by_year_june"]["2025"]
+    reversed_total = debt_source["by_year_june"]["2020"]["total"]
+    egp_external_debt = extracts["sec5_budget_sector_debt_june2025"]["external"]
+    components = {
+        "bilateral": valid_row["bilateral"],
+        "intl_orgs": valid_row["intl_orgs"],
+        "bonds": valid_row["bonds"],
+        "paris_club": valid_row["paris_club"],
+    }
+
+    verified = verify_table_integrity(
+        rows=components,
+        total_row=valid_row["total"],
+        fx_check={"usd_value": valid_row["total"], "egp_value": egp_external_debt},
+    )
+    rtl_reversed = verify_table_integrity(
+        rows=components,
+        total_row=reversed_total,
+        fx_check={"usd_value": reversed_total, "egp_value": egp_external_debt},
+    )
+    return {
+        "case_id": "GS-005",
+        "source": {
+            "document": debt_source["file"],
+            "pdf_page": debt_source["pdf_page"],
+            "printed_page": debt_source["printed_page"],
+            "provenance_tag": "[مستخرج من مصدر رسمي]",
+        },
+        "readings": {
+            "rtl_reversed": {
+                "total_usd_m": reversed_total,
+                "growth_pct": 21.0,
+                "guardrail": rtl_reversed,
+            },
+            "verified": {
+                "total_usd_m": valid_row["total"],
+                "growth_pct": -0.6,
+                "guardrail": verified,
+            },
+        },
+    }
 
 
 @app.get("/audit/logs")

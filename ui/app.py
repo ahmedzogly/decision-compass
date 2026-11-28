@@ -1,0 +1,730 @@
+"""Arabic Streamlit dashboard for the Decision Compass FastAPI service."""
+
+from __future__ import annotations
+
+import html
+import os
+from typing import Any
+
+import httpx
+import plotly.graph_objects as go
+import streamlit as st
+
+API_BASE_URL = os.getenv("DECISION_COMPASS_API_URL", "http://127.0.0.1:8000").rstrip("/")
+REPORT_A = "IMF Country Report 24/98 (2024-04)"
+REPORT_B = "IMF Country Report 26/69 (2026-02)"
+TARGET_YEAR = "2026/27"
+SCENARIO_KEYS = ("upside", "baseline", "downside")
+SECTION_TAGS = {
+    "[مستخرج من مصدر رسمي]": "official",
+    "[محسوب برمجياً - Python]": "computed",
+    "[افتراض قابل للتعديل]": "assumption",
+}
+
+st.set_page_config(
+    page_title="بوصلة القرار | لوحة السياسات المالية",
+    page_icon="🧭",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+RTL_CSS = """
+<style>
+html, body, [class*="css"], .stApp { direction: rtl; text-align: right; }
+[data-testid="stSidebar"] { direction: rtl; text-align: right; }
+[data-testid="stTabs"] [role="tablist"] { direction: rtl; }
+[data-testid="stMetric"] { direction: rtl; text-align: right; }
+.dc-card { direction: rtl; text-align: right; line-height: 2; padding: .25rem 0; }
+.dc-badge { display: inline-block; border-radius: 999px; padding: .1rem .65rem;
+            margin: .1rem .2rem; font-size: .82rem; font-weight: 700; }
+.dc-badge.official { color: #155eef; background: #eff6ff; border: 1px solid #bfdbfe; }
+.dc-badge.computed { color: #137333; background: #ecfdf3; border: 1px solid #abefc6; }
+.dc-badge.assumption { color: #b54708; background: #fffaeb; border: 1px solid #fedf89; }
+.dc-badge.guardrail-ok { color: #067647; background: #ecfdf3; border: 1px solid #abefc6; }
+.dc-badge.guardrail-failed { color: #b42318; background: #fef3f2; border: 1px solid #fecdca; }
+.dc-muted { color: #667085; font-size: .9rem; }
+</style>
+"""
+
+
+class BackendError(RuntimeError):
+    """Readable error raised when the FastAPI service cannot fulfill a request."""
+
+
+def api_request(
+    method: str,
+    path: str,
+    *,
+    base_url: str = API_BASE_URL,
+    **kwargs: Any,
+) -> Any:
+    """Call the local FastAPI backend and normalize connection/HTTP errors."""
+    try:
+        response = httpx.request(
+            method,
+            f"{base_url.rstrip('/')}{path}",
+            timeout=httpx.Timeout(3.0, connect=1.0),
+            trust_env=False,
+            **kwargs,
+        )
+    except httpx.RequestError as exc:
+        raise BackendError(
+            f"تعذر الاتصال بخادم FastAPI على {base_url}. تحقق من تشغيل الخادم ثم أعد المحاولة."
+        ) from exc
+
+    if response.is_error:
+        try:
+            payload = response.json()
+            detail = payload.get("detail", payload)
+        except ValueError:
+            detail = response.text
+        raise BackendError(f"ردّ الخادم بالحالة {response.status_code}: {detail}")
+
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise BackendError("أعاد خادم FastAPI استجابة غير صالحة بصيغة JSON.") from exc
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def load_assumptions(base_url: str) -> dict[str, Any]:
+    return api_request("GET", "/assumptions", base_url=base_url)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def load_temporal_comparison(base_url: str, indicator: str) -> dict[str, Any]:
+    return api_request(
+        "POST",
+        "/compare/temporal",
+        base_url=base_url,
+        json={
+            "issuer": "IMF",
+            "indicator": indicator,
+            "target_year": TARGET_YEAR,
+            "report_a": REPORT_A,
+            "report_b": REPORT_B,
+        },
+    )
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_causal_trace(base_url: str, node: str) -> dict[str, Any]:
+    return api_request(
+        "GET",
+        "/causal/trace",
+        base_url=base_url,
+        params={"node": node, "max_depth": 4},
+    )
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def load_gs005(base_url: str) -> dict[str, Any]:
+    return api_request("GET", "/guardrail/gs-005", base_url=base_url)
+
+
+@st.cache_data(ttl=5, show_spinner=False)
+def load_audit_logs(base_url: str, refresh_token: int) -> dict[str, Any]:
+    return api_request("GET", "/audit/logs", base_url=base_url, params={"limit": 20})
+
+
+def parameter_value(
+    registry: dict[str, Any], section: str, key: str, fallback: float
+) -> float:
+    entry = registry.get(section, {}).get(key, {})
+    value = entry.get("value")
+    if value is None:
+        value = entry.get("fallback_value", fallback)
+    return float(value)
+
+
+def format_number(value: Any, digits: int = 2) -> str:
+    try:
+        return f"{float(value):,.{digits}f}"
+    except (TypeError, ValueError):
+        return "غير متاح"
+
+
+def format_page(value: Any) -> str:
+    return str(value) if value is not None else "غير متاح"
+
+
+def render_provenance_text(content: str) -> None:
+    escaped = html.escape(content)
+    for tag, kind in SECTION_TAGS.items():
+        escaped = escaped.replace(tag, f'<span class="dc-badge {kind}">{tag}</span>')
+    st.markdown(f'<div class="dc-card">{escaped}</div>', unsafe_allow_html=True)
+
+
+def render_causal_flow(trace: dict[str, Any], title: str) -> None:
+    edges = trace.get("edges_traversed", [])
+    st.markdown(f"**{title}**")
+    if not edges:
+        affected = trace.get("affected_nodes", [])
+        if affected:
+            st.dataframe(
+                [
+                    {
+                        "العقدة": row.get("node"),
+                        "العمق": row.get("depth"),
+                        "العلاقة": row.get("relation"),
+                    }
+                    for row in affected
+                ],
+                hide_index=True,
+                use_container_width=True,
+            )
+        else:
+            st.info("لا توجد عقد سببية مطابقة لهذا المسار.")
+        return
+
+    node_names: list[str] = []
+    source_indexes: list[int] = []
+    target_indexes: list[int] = []
+    link_labels: list[str] = []
+    for edge in edges:
+        source = str(edge.get("source_node", ""))
+        target = str(edge.get("target_node", ""))
+        if not source or not target:
+            continue
+        if source not in node_names:
+            node_names.append(source)
+        if target not in node_names:
+            node_names.append(target)
+        source_indexes.append(node_names.index(source))
+        target_indexes.append(node_names.index(target))
+        link_labels.append(str(edge.get("relation", "")))
+
+    if not source_indexes:
+        st.info("لم تتوفر تفاصيل قابلة للرسم للمسار السببي.")
+        return
+
+    fig = go.Figure(
+        go.Sankey(
+            arrangement="snap",
+            node={"label": node_names, "pad": 18, "thickness": 18},
+            link={
+                "source": source_indexes,
+                "target": target_indexes,
+                "value": [1] * len(source_indexes),
+                "label": link_labels,
+                "hovertemplate": "%{source.label} → %{target.label}<br>%{label}<extra></extra>",
+            },
+        )
+    )
+    fig.update_layout(height=360, margin={"l": 10, "r": 10, "t": 15, "b": 15})
+    st.plotly_chart(fig, use_container_width=True, key=f"causal-{title}")
+
+
+@st.cache_data(ttl=5, show_spinner=False)
+def simulate_scenario(
+    base_url: str,
+    track: str,
+    value: float,
+    overrides: dict[str, float],
+) -> dict[str, Any]:
+    endpoint = "/scenarios/oil" if track == "oil" else "/scenarios/rates"
+    value_key = "brent_usd" if track == "oil" else "global_rate_pct"
+    return api_request(
+        "POST",
+        endpoint,
+        base_url=base_url,
+        json={value_key: value, "overrides": overrides},
+    )
+
+
+@st.cache_data(ttl=5, show_spinner=False)
+def scenario_results(
+    base_url: str,
+    track: str,
+    scenarios: dict[str, Any],
+    overrides: dict[str, float],
+) -> dict[str, dict[str, Any]]:
+    value_key = "brent_usd" if track == "oil" else "global_rate_pct"
+    return {
+        scenario_key: simulate_scenario(
+            base_url,
+            track,
+            float(scenarios[scenario_key][value_key]),
+            overrides,
+        )
+        for scenario_key in SCENARIO_KEYS
+    }
+
+
+def render_comparison_card(
+    indicator_name: str, result: dict[str, Any], *, show_gap: bool = True
+) -> dict[str, Any]:
+    st.markdown(f"**{indicator_name} — {result.get('target_year', TARGET_YEAR)}**")
+    col_a, col_b, col_gap = st.columns(3)
+    col_a.metric("تقرير 2024", format_number(result.get("estimate_a"), 2))
+    col_b.metric("تقرير 2026", format_number(result.get("estimate_b"), 2))
+    if show_gap:
+        col_gap.metric(
+            "الفجوة المحسوبة (نقطة مئوية)",
+            format_number(result.get("gap"), 2),
+        )
+
+    citation_rows = []
+    for key, report_title in (("citation_a", "IMF 24/98"), ("citation_b", "IMF 26/69")):
+        citation = result.get(key, {})
+        citation_rows.append(
+            {
+                "التقرير": report_title,
+                "القيمة": format_number(citation.get("value"), 2),
+                "صفحة PDF": format_page(citation.get("pdf_page")),
+                "الصفحة المطبوعة": format_page(citation.get("printed_page")),
+                "المصدر": citation.get("provenance_tag", ""),
+            }
+        )
+    st.dataframe(citation_rows, hide_index=True, use_container_width=True)
+    st.caption(f"وسم الفرق: {result.get('computed_provenance_tag', '—')}")
+    return result
+
+
+def update_report_section(section_id: str, action: str, user_note: str | None = None) -> None:
+    report_state = st.session_state.get("report_state")
+    if not report_state:
+        st.error("ولّد التقرير أولاً قبل تحرير أي كتلة.")
+        return
+    try:
+        response = api_request(
+            "POST",
+            "/reports/edit-section",
+            json={
+                "report_state": report_state,
+                "section_id": section_id,
+                "action": action,
+                "user_note": user_note,
+            },
+        )
+    except BackendError as exc:
+        st.error(str(exc))
+        return
+
+    updated_state = dict(report_state)
+    updated_sections = dict(updated_state.get("sections", {}))
+    updated_sections[section_id] = response["updated_section"]
+    updated_state["sections"] = updated_sections
+    updated_state["overall_guardrail_passed"] = all(
+        not block.get("hallucination_flag", False) for block in updated_sections.values()
+    )
+    st.session_state.report_state = updated_state
+    st.session_state.last_edit_audit = response.get("audit_entry", {})
+    st.rerun()
+
+
+def render_report_editor(overrides: dict[str, float]) -> None:
+    if st.button("توليد التقرير الرسمي", type="primary", key="generate-report"):
+        try:
+            st.session_state.report_state = api_request(
+                "POST",
+                "/reports/generate",
+                json={"track": "both", "overrides": overrides},
+            )
+            st.session_state.last_edit_audit = None
+        except BackendError as exc:
+            st.error(str(exc))
+
+    report = st.session_state.get("report_state")
+    if not report:
+        st.info("اضغط «توليد التقرير الرسمي» لإنشاء الكتل السبع بالافتراضات الحالية.")
+        return
+
+    st.caption(
+        f"وضع التوليد: {report.get('mode', 'deterministic_template')} · "
+        f"تاريخ الإنشاء: {report.get('generated_at', 'غير متاح')}"
+    )
+    if report.get("overall_guardrail_passed"):
+        st.success("اجتازت جميع كتل التقرير فحص الأرقام.")
+    else:
+        st.warning("توجد كتلة محجوبة أو لم تجتز فحص Guardrail.")
+
+    for section_id in report.get("section_order", []):
+        block = report.get("sections", {}).get(section_id)
+        if not block:
+            continue
+        with st.container(border=True):
+            title_col, status_col = st.columns([5, 1])
+            title_col.subheader(block.get("title_ar", section_id))
+            if block.get("hallucination_flag") or block.get("blocked"):
+                status_col.markdown(
+                    '<span class="dc-badge guardrail-failed">محجوب — راجع الأرقام</span>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                status_col.markdown(
+                    '<span class="dc-badge guardrail-ok">صفر هلوسة ✓</span>',
+                    unsafe_allow_html=True,
+                )
+
+            render_provenance_text(str(block.get("content", "")))
+            guardrail = block.get("guardrail", {})
+            with st.expander("تفاصيل فحص Guardrail"):
+                st.json(guardrail)
+
+            short_col, deepen_col = st.columns(2)
+            if short_col.button("اختصار للعرض الوزاري", key=f"shorten-{section_id}"):
+                update_report_section(section_id, "shorten")
+            if deepen_col.button("تعميق التحليل", key=f"deepen-{section_id}"):
+                update_report_section(section_id, "deepen")
+
+            note_col, edit_col = st.columns([4, 1])
+            note = note_col.text_input(
+                "توجيه بشري مخصص",
+                key=f"custom-note-{section_id}",
+                label_visibility="collapsed",
+                placeholder="اكتب توجيهاً لتحرير هذه الفقرة فقط",
+            )
+            if edit_col.button("إعادة توليد الفقرة", key=f"custom-{section_id}"):
+                if not note.strip():
+                    st.warning("أدخل توجيهاً بشرياً قبل إعادة التوليد.")
+                else:
+                    update_report_section(section_id, "custom_note", note)
+
+    audit_entry = st.session_state.get("last_edit_audit")
+    if audit_entry:
+        st.caption(
+            "آخر تعديل مسجل — "
+            f"{audit_entry.get('section_id', '—')} / {audit_entry.get('edit_action', '—')} · "
+            f"{audit_entry.get('timestamp', '—')}"
+        )
+
+
+def run_dashboard() -> None:
+    st.markdown(RTL_CSS, unsafe_allow_html=True)
+    st.title("🧭 بوصلة القرار")
+    st.caption("لوحة تحليل السياسات المالية — نتائج حتمية من محرك Python عبر FastAPI")
+
+    try:
+        assumptions = load_assumptions(API_BASE_URL)
+    except BackendError as exc:
+        st.error(str(exc))
+        st.info(
+            "شغّل الخادم أولاً في نافذة طرفية: "
+            "`uvicorn api.main:app --reload`، ثم أعد تحميل هذه الصفحة."
+        )
+        return
+
+    scenarios = assumptions.get("scenarios", {})
+    baseline = scenarios.get("baseline", {})
+
+    with st.sidebar:
+        st.header("مدخلات المحاكاة")
+        st.caption("التغييرات تمر كـ overrides للذاكرة ولا تعدّل ملفات الافتراضات.")
+        brent_price = st.slider(
+            "سعر برنت (دولار/برميل)",
+            min_value=50.0,
+            max_value=130.0,
+            value=float(baseline.get("brent_usd", 85.0)),
+            step=1.0,
+        )
+        global_rate = st.slider(
+            "الفائدة العالمية SOFR/Fed (%)",
+            min_value=2.0,
+            max_value=8.0,
+            value=float(baseline.get("global_rate_pct", 4.0)),
+            step=0.25,
+        )
+        pass_through_ratio = st.slider(
+            "نسبة التمرير للمستهلك",
+            min_value=0.0,
+            max_value=1.0,
+            value=parameter_value(assumptions, "elasticities", "pass_through_ratio", 0.0),
+            step=0.05,
+        )
+        oil_sensitivity = st.slider(
+            "حساسية دعم النفط (مليار جنيه/دولار)",
+            min_value=0.0,
+            max_value=10.0,
+            value=parameter_value(assumptions, "elasticities", "oil_subsidy_per_usd", 4.0),
+            step=0.25,
+        )
+        domestic_beta = st.slider(
+            "انتقال الفائدة إلى السوق المحلي",
+            min_value=0.0,
+            max_value=2.0,
+            value=parameter_value(
+                assumptions, "elasticities", "domestic_rate_beta_to_global", 0.5
+            ),
+            step=0.05,
+        )
+
+    overrides = {
+        "pass_through_ratio": pass_through_ratio,
+        "oil_subsidy_per_usd": oil_sensitivity,
+        "domestic_rate_beta_to_global": domestic_beta,
+    }
+    tab_scenarios, tab_temporal, tab_report, tab_governance = st.tabs(
+        [
+            "١. السيناريوهات والإنذار المبكر",
+            "٢. المقارنة الزمنية والفجوات",
+            "٣. التقرير الرسمي والمحرر",
+            "٤. الحوكمة وسجل التدقيق",
+        ]
+    )
+
+    with tab_scenarios:
+        st.header("محاكاة السيناريوهات والإنذار المبكر")
+        try:
+            current_oil = simulate_scenario(API_BASE_URL, "oil", brent_price, overrides)
+            current_rate = simulate_scenario(API_BASE_URL, "rates", global_rate, overrides)
+        except BackendError as exc:
+            st.error(str(exc))
+        else:
+            kpi_1, kpi_2, kpi_3, kpi_4 = st.columns(4)
+            kpi_1.metric(
+                "التغير في العجز الكلي",
+                f"{format_number(current_oil.get('delta_deficit'))} مليار ج.م",
+                help="ناتج محرك FiscalEngine لمسار النفط.",
+            )
+            kpi_2.metric(
+                "العجز كنسبة من الناتج",
+                f"{format_number(current_oil.get('deficit_pct_gdp'), 4)}%",
+            )
+            kpi_3.metric(
+                "تغير الفوائد: محلي + خارجي",
+                f"{format_number(current_rate.get('delta_domestic'))} + "
+                f"{format_number(current_rate.get('delta_external'))} مليار ج.م",
+                delta=f"الإجمالي من المحرك: {format_number(current_rate.get('delta_interest'))} مليار ج.م",
+                delta_color="off",
+            )
+            kpi_4.metric(
+                "الفوائد إلى الإيرادات (قيمة نسبية)",
+                format_number(current_rate.get("interest_to_revenue"), 4),
+            )
+
+            st.caption(
+                f"المخرجات موسومة: {current_oil.get('provenance_tag', '')} · "
+                f"{current_rate.get('provenance_tag', '')}"
+            )
+
+        if all(key in scenarios for key in SCENARIO_KEYS):
+            chart_col_oil, chart_col_rates = st.columns(2)
+            try:
+                oil_results = scenario_results(API_BASE_URL, "oil", scenarios, overrides)
+                rate_results = scenario_results(API_BASE_URL, "rates", scenarios, overrides)
+            except BackendError as exc:
+                st.error(f"تعذر تحميل مقارنة السيناريوهات: {exc}")
+            else:
+                labels = [scenarios[key].get("label_ar", key) for key in SCENARIO_KEYS]
+                with chart_col_oil:
+                    st.subheader("أثر السيناريوهات على العجز")
+                    oil_fig = go.Figure(
+                        go.Bar(
+                            x=labels,
+                            y=[oil_results[key]["delta_deficit"] for key in SCENARIO_KEYS],
+                            marker_color=["#12b76a", "#2e90fa", "#f04438"],
+                            text=[
+                                format_number(oil_results[key]["delta_deficit"])
+                                for key in SCENARIO_KEYS
+                            ],
+                            textposition="auto",
+                            hovertemplate="%{x}<br>تغير العجز: %{y:,.2f} مليار ج.م<extra></extra>",
+                        )
+                    )
+                    oil_fig.update_layout(
+                        yaxis_title="مليار جنيه",
+                        xaxis_title="السيناريو",
+                        height=360,
+                        margin={"l": 15, "r": 15, "t": 20, "b": 15},
+                    )
+                    st.plotly_chart(oil_fig, use_container_width=True, key="oil-scenario-chart")
+
+                with chart_col_rates:
+                    st.subheader("مسار الفوائد: محلي وخارجي")
+                    rate_fig = go.Figure()
+                    rate_fig.add_bar(
+                        name="القناة المحلية",
+                        x=labels,
+                        y=[rate_results[key]["delta_domestic"] for key in SCENARIO_KEYS],
+                    )
+                    rate_fig.add_bar(
+                        name="القناة الخارجية",
+                        x=labels,
+                        y=[rate_results[key]["delta_external"] for key in SCENARIO_KEYS],
+                    )
+                    rate_fig.add_scatter(
+                        name="إجمالي التغير المحسوب",
+                        x=labels,
+                        y=[rate_results[key]["delta_interest"] for key in SCENARIO_KEYS],
+                        mode="lines+markers",
+                        yaxis="y2",
+                    )
+                    rate_fig.update_layout(
+                        barmode="group",
+                        yaxis_title="مليار جنيه (كل قناة)",
+                        yaxis2={"title": "الإجمالي (مليار جنيه)", "overlaying": "y", "side": "right"},
+                        height=360,
+                        margin={"l": 15, "r": 15, "t": 20, "b": 15},
+                    )
+                    st.plotly_chart(rate_fig, use_container_width=True, key="rate-scenario-chart")
+
+        st.divider()
+        st.subheader("مسار تتبع السببية")
+        causal_col_oil, causal_col_rates = st.columns(2)
+        for column, node, title in (
+            (causal_col_oil, "سعر برنت العالمي", "من سعر برنت إلى بنود الموازنة"),
+            (causal_col_rates, "الفائدة العالمية (SOFR/Fed)", "من الفائدة العالمية إلى خدمة الدين"),
+        ):
+            with column:
+                try:
+                    trace = load_causal_trace(API_BASE_URL, node)
+                    render_causal_flow(trace, title)
+                except BackendError as exc:
+                    st.warning(str(exc))
+
+    with tab_temporal:
+        st.header("المقارنة الزمنية: IMF 2024 مقابل IMF 2026")
+        st.caption(f"السنة المستهدفة: {TARGET_YEAR} · المصدران: IMF 24/98 وIMF 26/69")
+        indicators = (
+            ("الفوائد كنسبة من الناتج", "interest_pct_gdp"),
+            ("الرصيد الكلي / العجز", "overall_balance_pct_gdp"),
+            ("دعم الوقود كنسبة من الناتج", "fuel_subsidy_pct_gdp"),
+        )
+        results_by_indicator: dict[str, dict[str, Any]] = {}
+        comparison_cols = st.columns(3)
+        for column, (label, indicator) in zip(comparison_cols, indicators):
+            with column:
+                try:
+                    result = load_temporal_comparison(API_BASE_URL, indicator)
+                    results_by_indicator[indicator] = result
+                    render_comparison_card(label, result)
+                except BackendError as exc:
+                    st.error(f"{label}: {exc}")
+
+        balance_result = results_by_indicator.get("overall_balance_pct_gdp")
+        if balance_result:
+            gap_alerts = balance_result.get("knowledge_gaps", [])
+            if gap_alerts:
+                gap = gap_alerts[0]
+                st.warning(
+                    "فجوة معرفية/تعريفية مكتشفة تلقائياً: تقدير IMF للرصيد الكلي "
+                    f"{format_number(gap.get('external_estimate'))}% مقابل هدف الموازنة "
+                    f"{format_number(gap.get('domestic_benchmark_value'))}% من الناتج؛ "
+                    f"الفارق {format_number(gap.get('discrepancy_pp'))} نقطة مئوية. "
+                    f"{gap.get('explanation_ar', '')}"
+                )
+                st.caption(f"وسم الفجوة: {gap.get('provenance_tag', '')}")
+            else:
+                st.info("لم تُرجع المقارنة فجوة معرفية لهذا المؤشر.")
+
+        plot_results = [
+            (label, results_by_indicator.get(indicator)) for label, indicator in indicators
+        ]
+        plot_results = [(label, result) for label, result in plot_results if result]
+        if plot_results:
+            temporal_fig = go.Figure()
+            temporal_fig.add_bar(
+                name="IMF 24/98 (2024)",
+                x=[label for label, _ in plot_results],
+                y=[result["estimate_a"] for _, result in plot_results],
+            )
+            temporal_fig.add_bar(
+                name="IMF 26/69 (2026)",
+                x=[label for label, _ in plot_results],
+                y=[result["estimate_b"] for _, result in plot_results],
+            )
+            temporal_fig.update_layout(
+                barmode="group",
+                yaxis_title="نسبة من الناتج المحلي (%)",
+                height=390,
+                margin={"l": 15, "r": 15, "t": 20, "b": 15},
+            )
+            st.plotly_chart(temporal_fig, use_container_width=True, key="temporal-comparison-chart")
+
+    with tab_report:
+        st.header("التقرير الرسمي والمحرر الجزئي")
+        render_report_editor(overrides)
+
+    with tab_governance:
+        st.header("الحوكمة وكشف الأخطاء الصامتة")
+        st.subheader("GS-005 — فحص انعكاس ترتيب RTL")
+        st.write(
+            "يعرض الفحص مقارنة القراءة المعكوسة التي نسبتها طبقة النص إلى 2025 "
+            "بالقراءة المؤكدة من مكونات الجدول، ويستدعي Guardrail على الخادم."
+        )
+        if st.button("تشغيل فحص GS-005", key="run-gs005"):
+            try:
+                st.session_state.gs005_result = load_gs005(API_BASE_URL)
+            except BackendError as exc:
+                st.error(str(exc))
+
+        gs005 = st.session_state.get("gs005_result")
+        if gs005:
+            st.caption(
+                f"المصدر: {gs005.get('source', {}).get('document')} · "
+                f"PDF ص{gs005.get('source', {}).get('pdf_page')} / "
+                f"مطبوع ص{gs005.get('source', {}).get('printed_page')} · "
+                f"{gs005.get('source', {}).get('provenance_tag')}"
+            )
+            reversed_reading = gs005["readings"]["rtl_reversed"]
+            verified_reading = gs005["readings"]["verified"]
+            wrong_col, right_col = st.columns(2)
+            with wrong_col, st.container(border=True):
+                st.markdown("#### قراءة طبقة النص — مرفوضة")
+                st.metric(
+                    "إجمالي الدين الخارجي",
+                    f"{format_number(reversed_reading['total_usd_m'], 0)} مليون دولار",
+                )
+                st.metric("النمو المنسوب", f"+{format_number(reversed_reading['growth_pct'], 1)}%")
+                st.error(
+                    "رفض Guardrail"
+                    if not reversed_reading["guardrail"]["passed"]
+                    else "اجتازت الفحص"
+                )
+                for message in reversed_reading["guardrail"].get("errors", []):
+                    st.caption(f"• {message}")
+            with right_col, st.container(border=True):
+                st.markdown("#### القراءة الموثقة — مقبولة")
+                st.metric(
+                    "إجمالي الدين الخارجي",
+                    f"{format_number(verified_reading['total_usd_m'], 0)} مليون دولار",
+                )
+                st.metric("النمو الموثق", f"{format_number(verified_reading['growth_pct'], 1)}%")
+                st.success(
+                    "اجتازت Guardrail"
+                    if verified_reading["guardrail"]["passed"]
+                    else "لم تجتز الفحص"
+                )
+                st.caption(
+                    f"المطابقة الإجمالية: {verified_reading['guardrail'].get('cross_foot_ok')} · "
+                    f"فحص FX/RTL: {verified_reading['guardrail'].get('fx_check_ok')}"
+                )
+        else:
+            st.info("اضغط «تشغيل فحص GS-005» لعرض نتيجة التحقق الحتمية.")
+
+        st.divider()
+        st.subheader("سجل العمليات والتعديلات البشرية — آخر 20 عملية")
+        refresh_token = int(st.session_state.get("audit_refresh_token", 0))
+        if st.button("تحديث سجل الحوكمة", key="refresh-audit"):
+            refresh_token += 1
+            st.session_state.audit_refresh_token = refresh_token
+        try:
+            audit_response = load_audit_logs(API_BASE_URL, refresh_token)
+            logs = audit_response.get("logs", [])
+            st.caption(f"عدد العمليات المعروضة: {len(logs)}")
+            if logs:
+                st.dataframe(
+                    [
+                        {
+                            "الوقت": row.get("timestamp"),
+                            "العملية": row.get("action"),
+                            "القسم": row.get("section_id"),
+                            "إجراء التحرير": row.get("edit_action"),
+                            "ملاحظة المستخدم": row.get("user_note"),
+                            "قبل": row.get("before_hash"),
+                            "بعد": row.get("after_hash"),
+                            "هلوسة": row.get("hallucination_flag"),
+                        }
+                        for row in logs
+                    ],
+                    hide_index=True,
+                    use_container_width=True,
+                )
+            else:
+                st.info("لا توجد عمليات مسجلة بعد.")
+        except BackendError as exc:
+            st.error(str(exc))
+
+
+run_dashboard()
