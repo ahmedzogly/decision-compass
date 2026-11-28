@@ -319,7 +319,7 @@
     {
       "id": "GS-005",
       "category": "arabic_table_extraction",
-      "track": "oil_to_budget",
+      "track": "rates_to_debt_service",
       "language": "ar",
       "question": "من جدول تطور الدين الخارجي لأجهزة الموازنة: ما رصيد الدين الخارجي بالمليون دولار في 30 يونيو 2025 ومعدل نموه السنوي؟",
       "inputs": {

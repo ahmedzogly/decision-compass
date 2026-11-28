@@ -19,7 +19,7 @@
 | `interest_payments_proxy` | فوائد (بديل مؤقت = موازنة 25/26) | 2,298.0 | مليار جنيه | PROXY (موازنة 26/27 غير موجودة في الملف) |
 | `total_public_debt` | دين أجهزة الموازنة يونيو 2025 (محلي 11,072.3 + خارجي 3,892.0) | 14,964.3 | مليار جنيه | VERIFIED_FROM_UPLOADED_FILE (تحت المراجعة) |
 | `avg_debt_life_years` | متوسط عمر المحفظة | 2.92 | سنة | VERIFIED_FROM_UPLOADED_FILE |
-| `variable_rate_debt_share` | نسبة الدين المتغير | — | نسبة | NEEDS_INPUT (غير متاحة في الملفات الأربعة) |
+| `variable_rate_debt_share` | نسبة الدين المتغير | — (بديل 0.5 في المعادلة) | نسبة | FALLBACK_ASSUMPTION (غير متاحة في الملفات الأربعة) |
 
 **حُلّ تعارض الاتساق:** العجز = 5,100 − 4,054 = 1,046 = 4.9% من ناتج مقدّر 21,350 (وليس 18,750).
 
@@ -62,11 +62,18 @@ deficit_pct_gdp = (total_deficit_budget + Δdeficit) / gdp_nominal
 ```
 **المسار 2 — الفائدة:**
 ```
-Δrate_pp   = rate_scn − rate_baseline_budget
-Δinterest  = total_public_debt × variable_rate_debt_share × (Δrate_pp/100) × rate_pass_through_variable
-           + total_public_debt × (1 − variable_rate_debt_share) × (Δrate_pp/100) × rate_pass_through_rollover
-interest_to_revenue = (interest_payments_budget + Δinterest) / total_revenue_budget
+Δrate_pp   = global_rate_pct − budget_reference_rate
+
+# القناة الخارجية (variable_rate_debt_share = null ← يُستخدم البديل 0.5)
+Δexternal  = debt_external × (variable_rate_debt_share ?? 0.5) × (Δrate_pp/100) × rate_pass_through_variable
+
+# القناة المحلية (87% من الفوائد محلية)
+Δdomestic  = debt_domestic × domestic_repricing_share × (Δrate_pp × domestic_rate_beta_to_global / 100)
+
+Δinterest  = Δexternal + Δdomestic
+interest_to_revenue = (interest_payments_proxy + Δinterest) / total_revenue_budget
 ```
+> مطابقة حرفياً لـ `formulas.rate_path` في `config/fiscal_assumptions.json`. `interest_payments_proxy` (= موازنة 25/26) يحل محل `interest_payments_budget` لحين توفر موازنة 26/27.
 
 ## 4. ما أحتاجه لاستبدال الـ Placeholders
 أرقام الموازنة المعتمدة والتقرير المالي الشهري الأخير (الدعم، الفوائد، الإيرادات، العجز)، وهيكل الدين (عملة/ثابت-متغير/آجال)، وبيانات الدعم الشهرية لمعايرة `oil_subsidy_per_usd`.

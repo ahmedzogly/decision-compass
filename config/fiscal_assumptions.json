@@ -150,7 +150,8 @@
       "value": null,
       "unit": "ratio",
       "source_target": "القسم الخامس - هيكل الدين",
-      "status": "NEEDS_INPUT",
+      "status": "FALLBACK_ASSUMPTION",
+      "fallback_value": 0.5,
       "editable_assumption": true,
       "note": "غير موجودة في القسم الخامس ولا في الإكسل ولا في تقريري IMF؛ المحرك يستخدم المسار البديل (التسعير الدوري) حتى تتوفر"
     },
