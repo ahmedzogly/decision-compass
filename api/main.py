@@ -1,22 +1,30 @@
-"""FastAPI wrapper for the Decision Compass fiscal engine and guardrail."""
+"""FastAPI wrapper for the Decision Compass fiscal engine, RAG, causal, and guardrail modules."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from engine.causal_engine import CausalEngine
 from engine.fiscal_engine import FiscalEngine
 from engine.guardrail import verify_report_numbers
+from engine.temporal_comparator import TemporalComparator
+from rag.hybrid_retriever import get_default_retriever
 
 app = FastAPI(
     title="Decision Compass API (بوصلة القرار)",
-    version="0.1.0",
-    description="Deterministic fiscal scenario engine and zero-hallucination guardrail.",
+    version="0.2.0",
+    description=(
+        "Deterministic fiscal scenario engine, causal ontology tracer, "
+        "local Hybrid RAG, temporal comparator, and zero-hallucination guardrail."
+    ),
 )
 
 engine = FiscalEngine()
+causal_engine = CausalEngine()
+temporal_comparator = TemporalComparator()
 
 
 class OilScenarioRequest(BaseModel):
@@ -39,6 +47,30 @@ class VerifyTextRequest(BaseModel):
         ..., description="Grounded numbers from Python engine, source extracts, or assumptions"
     )
     tolerance: float = Field(default=0.05, ge=0.0)
+
+
+class RagSearchRequest(BaseModel):
+    query: str = Field(..., min_length=1, description="Bilingual search query")
+    issuer: str | None = Field(default=None, description="Optional issuer filter (e.g. IMF, MoF)")
+    target_year: str | None = Field(
+        default=None, description="Optional fiscal target year filter (e.g. 2026/27)"
+    )
+    doc_date: str | None = Field(
+        default=None, description="Optional document publication date prefix (e.g. 2024-04)"
+    )
+    page: int | None = Field(default=None, ge=1, description="Optional PDF or printed page filter")
+    top_k: int = Field(default=5, ge=1, le=50)
+
+
+class TemporalCompareRequest(BaseModel):
+    issuer: str = Field(default="IMF", description="Issuing institution (e.g. IMF)")
+    indicator: str = Field(
+        ...,
+        description="Indicator key (e.g. fuel_subsidy_pct_gdp, interest_pct_gdp, overall_balance_pct_gdp)",
+    )
+    target_year: str = Field(default="2026/27", description="Target fiscal year (e.g. 2026/27)")
+    report_a: str = Field(..., description="Earlier report label (e.g. IMF Country Report 24/98)")
+    report_b: str = Field(..., description="Later report label (e.g. IMF Country Report 26/69)")
 
 
 @app.get("/assumptions")
@@ -79,3 +111,55 @@ def guardrail_verify_text(request: VerifyTextRequest) -> dict[str, Any]:
         allowed_numbers=request.allowed_numbers,
         tolerance=request.tolerance,
     )
+
+
+@app.get("/causal/trace")
+def causal_trace(
+    node: str = Query(..., min_length=1, description="Starting causal node (Arabic or English)"),
+    max_depth: int = Query(default=4, ge=1, le=10, description="Maximum traversal depth"),
+) -> dict[str, Any]:
+    """Trace causal pathways from a macroeconomic variable to Egyptian budget items."""
+    try:
+        return causal_engine.trace_impact(start_node=node, max_depth=max_depth)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/rag/search")
+def rag_search(request: RagSearchRequest) -> dict[str, Any]:
+    """Run local hybrid BM25 + semantic search with mandatory metadata filters."""
+    retriever = get_default_retriever()
+    hits = retriever.search(
+        query=request.query,
+        issuer=request.issuer,
+        doc_date=request.doc_date,
+        target_year=request.target_year,
+        page=request.page,
+        top_k=request.top_k,
+    )
+    return {
+        "query": request.query,
+        "filters": {
+            "issuer": request.issuer,
+            "target_year": request.target_year,
+            "doc_date": request.doc_date,
+            "page": request.page,
+        },
+        "count": len(hits),
+        "results": hits,
+    }
+
+
+@app.post("/compare/temporal")
+def compare_temporal(request: TemporalCompareRequest) -> dict[str, Any]:
+    """Compare two temporal estimates for the same target year and detect knowledge gaps."""
+    try:
+        return temporal_comparator.compare_estimates(
+            issuer=request.issuer,
+            indicator=request.indicator,
+            target_year=request.target_year,
+            report_a=request.report_a,
+            report_b=request.report_b,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

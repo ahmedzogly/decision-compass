@@ -1,0 +1,205 @@
+{
+  "meta": {
+    "project": "decision-compass-dec03",
+    "version": "1.0.0",
+    "adr_ref": "ADR-001",
+    "description": "جدول العلاقات السببية المهيكل لمساري الطاقة والفائدة (بديل خفيف لـ Neo4j في مرحلة الـ MVP)"
+  },
+  "node_aliases": {
+    "سعر برنت العالمي": [
+      "سعر برنت",
+      "برنت",
+      "النفط",
+      "سعر النفط",
+      "brent",
+      "brent_usd",
+      "oil"
+    ],
+    "سعر الصرف (جنيه/دولار)": [
+      "سعر الصرف",
+      "الدولار",
+      "الصرف",
+      "fx",
+      "fx_rate"
+    ],
+    "الفائدة العالمية (SOFR/Fed)": [
+      "الفائدة العالمية",
+      "سعر الفائدة العالمي",
+      "الفائدة",
+      "sofr",
+      "fed",
+      "global_rate",
+      "global_rate_pct"
+    ],
+    "نسبة التمرير للمستهلك": [
+      "التمرير السعري",
+      "التسعير التلقائي",
+      "pass_through",
+      "pass_through_ratio"
+    ]
+  },
+  "relations": [
+    {
+      "id": "REL-001",
+      "source_node": "سعر برنت العالمي",
+      "relation": "يرفع تكلفة استيراد الخام والمشتقات البترولية فوق سعر الموازنة المرجعي",
+      "target_node": "تكلفة استيراد المنتجات البترولية",
+      "track": "oil_to_budget",
+      "direction": "positive",
+      "config_param_ref": "budget_brent_price"
+    },
+    {
+      "id": "REL-002",
+      "source_node": "سعر الصرف (جنيه/دولار)",
+      "relation": "يضاعف التكلفة المقومة بالجنيه لفاتورة استيراد الوقود وتحوط هيئة البترول",
+      "target_node": "تكلفة استيراد المنتجات البترولية",
+      "track": "oil_to_budget",
+      "direction": "positive",
+      "config_param_ref": "fx_rate"
+    },
+    {
+      "id": "REL-003",
+      "source_node": "تكلفة استيراد المنتجات البترولية",
+      "relation": "توسع الفجوة بين التكلفة الفعلية وسعر البيع المحلي للوقود",
+      "target_node": "فاتورة دعم المواد البترولية",
+      "track": "oil_to_budget",
+      "direction": "positive",
+      "config_param_ref": "fuel_subsidy_budget"
+    },
+    {
+      "id": "REL-004",
+      "source_node": "سعر برنت العالمي",
+      "relation": "يزيد عبء الدعم المباشر لكل دولار إضافي في البرميل سنوياً",
+      "target_node": "فاتورة دعم المواد البترولية",
+      "track": "oil_to_budget",
+      "direction": "positive",
+      "config_param_ref": "oil_subsidy_per_usd"
+    },
+    {
+      "id": "REL-005",
+      "source_node": "نسبة التمرير للمستهلك",
+      "relation": "تقلص عبء الموازنة عبر تحميل جزء من الزيادة السعرية للمستهلك المحلي",
+      "target_node": "فاتورة دعم المواد البترولية",
+      "track": "oil_to_budget",
+      "direction": "negative",
+      "config_param_ref": "pass_through_ratio"
+    },
+    {
+      "id": "REL-006",
+      "source_node": "سعر برنت العالمي",
+      "relation": "يرفع العوائد البترولية وحصة الشريك والرسوم المرتبطة بالطاقة جزئياً",
+      "target_node": "الإيرادات البترولية المعوضة",
+      "track": "oil_to_budget",
+      "direction": "positive",
+      "config_param_ref": "oil_revenue_offset_per_usd"
+    },
+    {
+      "id": "REL-007",
+      "source_node": "الإيرادات البترولية المعوضة",
+      "relation": "تدعم حصيلة الإيرادات غير الضريبية في الموازنة العامة",
+      "target_node": "إجمالي الإيرادات العامة",
+      "track": "oil_to_budget",
+      "direction": "positive",
+      "config_param_ref": "total_revenue_budget"
+    },
+    {
+      "id": "REL-008",
+      "source_node": "فاتورة دعم المواد البترولية",
+      "relation": "ترفع باب الدعم والمنح والمزايا الاجتماعية ضمن المصروفات",
+      "target_node": "المصروفات العامة",
+      "track": "oil_to_budget",
+      "direction": "positive",
+      "config_param_ref": "total_expenditure_budget"
+    },
+    {
+      "id": "REL-009",
+      "source_node": "فاتورة دعم المواد البترولية",
+      "relation": "ينتقل أثرها الصافي مباشرة إلى اتساع العجز النقدي والكلي",
+      "target_node": "العجز الكلي للموازنة",
+      "track": "oil_to_budget",
+      "direction": "positive",
+      "config_param_ref": "oil_pass_through_to_deficit"
+    },
+    {
+      "id": "REL-010",
+      "source_node": "المصروفات العامة",
+      "relation": "تزيد الفجوة التمويلية الكلية للموازنة عند ثبات الإيرادات",
+      "target_node": "العجز الكلي للموازنة",
+      "track": "oil_to_budget",
+      "direction": "positive",
+      "config_param_ref": "total_deficit_budget"
+    },
+    {
+      "id": "REL-011",
+      "source_node": "العجز الكلي للموازنة",
+      "relation": "يرفع نسبة العجز الكلي منسوبة إلى الناتج المحلي الإجمالي الاسمي",
+      "target_node": "نسبة العجز الكلي إلى الناتج المحلي",
+      "track": "oil_to_budget",
+      "direction": "positive",
+      "config_param_ref": "deficit_pct_gdp_target"
+    },
+    {
+      "id": "REL-012",
+      "source_node": "الفائدة العالمية (SOFR/Fed)",
+      "relation": "ترفع تكلفة الشريحة ذات الفائدة المتغيرة من المديونية الخارجية",
+      "target_node": "فوائد الدين الخارجي",
+      "track": "rates_to_debt_service",
+      "direction": "positive",
+      "config_param_ref": "rate_pass_through_variable"
+    },
+    {
+      "id": "REL-013",
+      "source_node": "نسبة الدين ذي الفائدة المتغيرة",
+      "relation": "تحدد حجم رصيد الدين الخارجي المعرض لإعادة التسعير الفوري",
+      "target_node": "فوائد الدين الخارجي",
+      "track": "rates_to_debt_service",
+      "direction": "positive",
+      "config_param_ref": "variable_rate_debt_share"
+    },
+    {
+      "id": "REL-014",
+      "source_node": "الفائدة العالمية (SOFR/Fed)",
+      "relation": "تضغط على تكلفة التمويل المحلي وعلاوة المخاطر فترفع عوائد الإصدارات الحكومية",
+      "target_node": "عوائد أذون وسندات الخزانة المحلية",
+      "track": "rates_to_debt_service",
+      "direction": "positive",
+      "config_param_ref": "domestic_rate_beta_to_global"
+    },
+    {
+      "id": "REL-015",
+      "source_node": "عوائد أذون وسندات الخزانة المحلية",
+      "relation": "ترفع تكلفة إعادة تمويل الشريحة المستحقة سنوياً من الدين المحلي",
+      "target_node": "فوائد الدين المحلي",
+      "track": "rates_to_debt_service",
+      "direction": "positive",
+      "config_param_ref": "domestic_repricing_share"
+    },
+    {
+      "id": "REL-016",
+      "source_node": "فوائد الدين الخارجي",
+      "relation": "تُضاف إلى إجمالي فاتورة خدمة الدين لأجهزة الموازنة",
+      "target_node": "مدفوعات الفوائد",
+      "track": "rates_to_debt_service",
+      "direction": "positive",
+      "config_param_ref": "debt_external"
+    },
+    {
+      "id": "REL-017",
+      "source_node": "فوائد الدين المحلي",
+      "relation": "تشكل نحو 87% من إجمالي فاتورة فوائد أجهزة الموازنة",
+      "target_node": "مدفوعات الفوائد",
+      "track": "rates_to_debt_service",
+      "direction": "positive",
+      "config_param_ref": "debt_domestic"
+    },
+    {
+      "id": "REL-018",
+      "source_node": "مدفوعات الفوائد",
+      "relation": "تستحوذ على حصة متزايدة من الإيرادات العامة وتقلص الحيز المالي",
+      "target_node": "نسبة الفوائد إلى الإيرادات",
+      "track": "rates_to_debt_service",
+      "direction": "positive",
+      "config_param_ref": "interest_payments_proxy"
+    }
+  ]
+}
