@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from engine.causal_engine import CausalEngine
 from engine.fiscal_engine import FiscalEngine
 from engine.guardrail import verify_report_numbers, verify_table_integrity
+from engine.llm_client import create_llm_client, get_llm_status
 from engine.report_synthesizer import ReportSynthesizer, read_audit_logs
 from engine.temporal_comparator import TemporalComparator
 from rag.hybrid_retriever import DEFAULT_EXTRACTS_PATH, get_default_retriever
@@ -28,7 +29,8 @@ app = FastAPI(
 engine = FiscalEngine()
 causal_engine = CausalEngine()
 temporal_comparator = TemporalComparator()
-report_synthesizer = ReportSynthesizer()
+llm_client = create_llm_client()
+report_synthesizer = ReportSynthesizer(llm_client=llm_client)
 
 
 class OilScenarioRequest(BaseModel):
@@ -100,6 +102,12 @@ class ReportEditSectionRequest(BaseModel):
 def get_assumptions() -> dict[str, Any]:
     """Return the current assumptions registry and parameter statuses."""
     return engine.get_assumptions_registry()
+
+
+@app.get("/llm/status")
+def llm_status() -> dict[str, Any]:
+    """Expose provider/model status without returning credentials or secrets."""
+    return get_llm_status(report_synthesizer.llm_client)
 
 
 @app.post("/scenarios/oil")
@@ -215,6 +223,11 @@ def reports_edit_section(request: ReportEditSectionRequest) -> dict[str, Any]:
             "updated_section": res["updated_section"],
             "guardrail": res["guardrail"],
             "audit_entry": res["audit_entry"],
+            "generation_mode": res["generation_mode"],
+            "llm_provider": res["llm_provider"],
+            "llm_model": res["llm_model"],
+            "guardrail_retries": res["guardrail_retries"],
+            "fallback_reason": res["fallback_reason"],
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

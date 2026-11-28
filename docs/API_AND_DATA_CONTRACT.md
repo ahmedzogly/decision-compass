@@ -21,6 +21,22 @@
 
 ---
 
+### `GET /llm/status`
+
+يعيد حالة إعداد مزوّد محرر الفقرات فقط، دون مفاتيح أو أسرار. تكون `status` إما `active` أو `deterministic_only`؛ وتعني `active` أن العميل مهيأ محلياً ولا تمثل فحصاً لاتصال الخدمة البعيدة.
+
+```json
+{"provider": "deterministic", "model": null, "status": "deterministic_only"}
+```
+
+أو عند تهيئة مزوّد:
+
+```json
+{"provider": "sovereigneg", "model": "default", "status": "active"}
+```
+
+---
+
 ### `POST /scenarios/oil`
 
 يشغّل محاكاة مسار الطاقة (`oil_path`) لسعر برنت محدد، مع دعم تمرير `overrides` لحظية لأي معامل يحمل `editable_assumption: true`.
@@ -148,7 +164,11 @@
         "ungrounded_numbers": []
       },
       "last_edit_action": null,
-      "last_user_note": null
+      "last_user_note": null,
+      "generation_mode": null,
+      "llm_provider": null,
+      "llm_model": null,
+      "guardrail_retries": 0
     }
   },
   "overall_guardrail_passed": true,
@@ -162,7 +182,7 @@
 
 ### `POST /reports/edit-section`
 
-يعدّل قسماً واحداً فقط من التقرير (`shorten`, `deepen`, أو `custom_note`) دون المساس بالأقسام الستة الأخرى، ويعيد الكتلة المعدّلة فقط مع حالة الـ `guardrail` وسجل المراجعة (`before_hash`, `after_hash`).
+يعدّل قسماً واحداً فقط من التقرير (`shorten`, `deepen`, أو `custom_note`) دون المساس بالأقسام الستة الأخرى. يُستخدم مزوّد LLM إذا كان مهيأً؛ ويمر النص عبر `verify_report_numbers` قبل قبوله، مع محاولة تصحيح واحدة ثم fallback حتمي عند استمرار الأرقام غير الموثقة أو تعذر الاتصال. يعيد الرد وضع التوليد والمزوّد والنموذج وعدد محاولات Guardrail.
 
 **مثال الطلب:**
 ```json
@@ -192,7 +212,11 @@
       "ungrounded_numbers": []
     },
     "last_edit_action": "custom_note",
-    "last_user_note": "إعطاء أولوية للتنسيق الشهري مع لجنة تسعير المواد البترولية."
+    "last_user_note": "إعطاء أولوية للتنسيق الشهري مع لجنة تسعير المواد البترولية.",
+    "generation_mode": "deterministic_fallback",
+    "llm_provider": "deterministic",
+    "llm_model": null,
+    "guardrail_retries": 0
   },
   "guardrail": {
     "passed": true,
@@ -201,6 +225,11 @@
     "extracted_numbers": [15.84, 4.0, 2.92, 0.342, 4.9],
     "ungrounded_numbers": []
   },
+  "generation_mode": "deterministic_fallback",
+  "llm_provider": "deterministic",
+  "llm_model": null,
+  "guardrail_retries": 0,
+  "fallback_reason": null,
   "audit_entry": {
     "timestamp": "2026-11-28T12:26:00+00:00",
     "action": "edit_section",
@@ -209,7 +238,12 @@
     "user_note": "إعطاء أولوية للتنسيق الشهري مع لجنة تسعير المواد البترولية.",
     "before_hash": "a1b2c3d4e5f60718",
     "after_hash": "9f8e7d6c5b4a3210",
-    "hallucination_flag": false
+    "hallucination_flag": false,
+    "generation_mode": "deterministic_fallback",
+    "llm_provider": "deterministic",
+    "llm_model": null,
+    "guardrail_retries": 0,
+    "fallback_reason": null
   }
 }
 ```

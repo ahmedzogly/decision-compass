@@ -74,6 +74,10 @@ class ReportBlock(BaseModel):
     guardrail: dict[str, Any] = Field(default_factory=dict)
     last_edit_action: str | None = None
     last_user_note: str | None = None
+    generation_mode: str | None = None
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    guardrail_retries: int = 0
 
 
 class OfficialReport(BaseModel):
@@ -537,6 +541,10 @@ class ReportSynthesizer:
         allowed_numbers: list[float],
         edit_action: str | None = None,
         user_note: str | None = None,
+        generation_mode: str | None = None,
+        llm_provider: str | None = None,
+        llm_model: str | None = None,
+        guardrail_retries: int = 0,
     ) -> ReportBlock:
         """Run `verify_report_numbers` on `draft_text`; block and log if ungrounded numbers appear."""
         check = verify_report_numbers(
@@ -571,6 +579,10 @@ class ReportSynthesizer:
             guardrail=check,
             last_edit_action=edit_action,
             last_user_note=user_note,
+            generation_mode=generation_mode,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            guardrail_retries=guardrail_retries,
         )
 
     def generate_report(
@@ -592,7 +604,8 @@ class ReportSynthesizer:
             )
 
         overall_ok = all(not blk.hallucination_flag for blk in sections.values())
-        mode = "llm_assisted" if self.llm_client is not None else "deterministic_template"
+        has_report_llm = callable(self.llm_client) or hasattr(self.llm_client, "generate")
+        mode = "llm_assisted" if has_report_llm else "deterministic_template"
 
         report = OfficialReport(
             track=canon_track,
@@ -617,6 +630,50 @@ class ReportSynthesizer:
             }
         )
         return report
+
+    def _rewrite_section_with_llm(
+        self,
+        section_id: str,
+        current_text: str,
+        action: str,
+        user_note: str | None,
+        allowed_numbers: list[float],
+        context_summary: str,
+        rejected_numbers: list[dict[str, Any]] | None = None,
+    ) -> str:
+        """Call the modern rewrite protocol or adapt a legacy callable client."""
+        client = self.llm_client
+        if client is None:
+            raise RuntimeError("No LLM client is configured.")
+
+        rewrite = getattr(client, "rewrite_section", None)
+        if callable(rewrite):
+            kwargs: dict[str, Any] = {
+                "section_title": SECTION_TITLES_AR[section_id],
+                "current_text": current_text,
+                "action": action,
+                "user_note": user_note,
+                "allowed_numbers": allowed_numbers,
+                "context_summary": context_summary,
+            }
+            if rejected_numbers is not None:
+                kwargs["rejected_numbers"] = rejected_numbers
+            return str(rewrite(**kwargs))
+
+        payload = {
+            "section_title": SECTION_TITLES_AR[section_id],
+            "current_text": current_text,
+            "action": action,
+            "user_note": user_note,
+            "allowed_numbers": allowed_numbers,
+            "context_summary": context_summary,
+            "rejected_numbers": rejected_numbers or [],
+        }
+        if callable(client):
+            return str(client(section_id, payload))
+        if hasattr(client, "generate"):
+            return str(client.generate(section_id=section_id, **payload))
+        raise TypeError("llm_client must define rewrite_section, generate, or be callable.")
 
     def edit_section(
         self,
@@ -657,12 +714,81 @@ class ReportSynthesizer:
             updated_state["allowed_numbers"] = allowed_numbers
 
         style = norm_action if norm_action in ("shorten", "deepen") else "standard"
-        new_draft = self._draft_section_text(
-            section_id=section_id,
-            ctx=ctx,
-            style=style,
-            user_note=user_note if norm_action == "custom_note" else user_note,
+        context_summary = json.dumps(ctx, ensure_ascii=False, sort_keys=True)
+        llm_provider = (
+            str(getattr(self.llm_client, "provider", "custom"))
+            if self.llm_client is not None
+            else "deterministic"
         )
+        llm_model = getattr(self.llm_client, "model", None)
+        guardrail_retries = 0
+        generation_mode = "deterministic_fallback"
+        fallback_reason: str | None = None
+        new_draft: str | None = None
+
+        if self.llm_client is not None:
+            try:
+                candidate = self._rewrite_section_with_llm(
+                    section_id=section_id,
+                    current_text=before_content,
+                    action=norm_action,
+                    user_note=user_note,
+                    allowed_numbers=allowed_numbers,
+                    context_summary=context_summary,
+                )
+                candidate_guardrail = verify_report_numbers(
+                    generated_text=candidate,
+                    allowed_numbers=allowed_numbers,
+                    tolerance=self.tolerance,
+                )
+                if candidate_guardrail["hallucination_flag"]:
+                    rejected_numbers = candidate_guardrail["ungrounded_numbers"]
+                    guardrail_retries = 1
+                    self._append_audit(
+                        {
+                            "action": "llm_guardrail_retry",
+                            "section_id": section_id,
+                            "edit_action": norm_action,
+                            "generation_mode": "llm",
+                            "llm_provider": llm_provider,
+                            "llm_model": llm_model,
+                            "guardrail_retries": guardrail_retries,
+                            "rejected_numbers": rejected_numbers,
+                        }
+                    )
+                    candidate = self._rewrite_section_with_llm(
+                        section_id=section_id,
+                        current_text=before_content,
+                        action=norm_action,
+                        user_note=user_note,
+                        allowed_numbers=allowed_numbers,
+                        context_summary=context_summary,
+                        rejected_numbers=rejected_numbers,
+                    )
+                    candidate_guardrail = verify_report_numbers(
+                        generated_text=candidate,
+                        allowed_numbers=allowed_numbers,
+                        tolerance=self.tolerance,
+                    )
+
+                if candidate_guardrail["passed"]:
+                    new_draft = candidate
+                    generation_mode = "llm"
+                else:
+                    fallback_reason = "guardrail_retry_failed"
+            except Exception as exc:  # noqa: BLE001 - any provider failure must use the safe fallback
+                fallback_reason = type(exc).__name__
+
+        if generation_mode != "llm":
+            new_draft = self._render_template_section(
+                section_id=section_id,
+                ctx=ctx,
+                style=style,
+                user_note=user_note,
+            )
+
+        if new_draft is None:
+            raise RuntimeError("No draft was produced by the LLM or deterministic fallback.")
 
         new_block = self._build_verified_block(
             section_id=section_id,
@@ -670,6 +796,10 @@ class ReportSynthesizer:
             allowed_numbers=allowed_numbers,
             edit_action=norm_action,
             user_note=user_note,
+            generation_mode=generation_mode,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            guardrail_retries=guardrail_retries,
         ).model_dump()
 
         after_hash = _sha256_text(new_block["content"])
@@ -688,6 +818,11 @@ class ReportSynthesizer:
                 "before_hash": before_hash,
                 "after_hash": after_hash,
                 "hallucination_flag": new_block["hallucination_flag"],
+                "generation_mode": generation_mode,
+                "llm_provider": llm_provider,
+                "llm_model": llm_model,
+                "guardrail_retries": guardrail_retries,
+                "fallback_reason": fallback_reason,
             }
         )
 
@@ -696,6 +831,11 @@ class ReportSynthesizer:
             "updated_section": new_block,
             "guardrail": new_block["guardrail"],
             "audit_entry": audit_entry,
+            "generation_mode": generation_mode,
+            "llm_provider": llm_provider,
+            "llm_model": llm_model,
+            "guardrail_retries": guardrail_retries,
+            "fallback_reason": fallback_reason,
             "report_state": updated_state,
         }
 

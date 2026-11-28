@@ -36,6 +36,7 @@ htmlcov/
 # Environment & runtime logs
 .env
 .env.*
+!.env.example
 audit_log.jsonl
 *.log
 

@@ -91,6 +91,11 @@ def load_assumptions(base_url: str) -> dict[str, Any]:
     return api_request("GET", "/assumptions", base_url=base_url)
 
 
+@st.cache_data(ttl=10, show_spinner=False)
+def load_llm_status(base_url: str) -> dict[str, Any]:
+    return api_request("GET", "/llm/status", base_url=base_url)
+
+
 @st.cache_data(ttl=300, show_spinner=False)
 def load_temporal_comparison(base_url: str, indicator: str) -> dict[str, Any]:
     return api_request(
@@ -314,6 +319,26 @@ def update_report_section(section_id: str, action: str, user_note: str | None = 
 
 
 def render_report_editor(overrides: dict[str, float]) -> None:
+    try:
+        llm_status = load_llm_status(API_BASE_URL)
+    except BackendError:
+        llm_status = {"provider": "deterministic", "model": None, "status": "deterministic_only"}
+
+    provider_names = {
+        "sovereigneg": "SovereignEG",
+        "ollama": "Ollama",
+        "openrouter": "OpenRouter",
+        "deterministic": "محلي",
+    }
+    provider_key = str(llm_status.get("provider") or "deterministic")
+    provider_label = provider_names.get(provider_key, provider_key)
+    if llm_status.get("status") == "active":
+        st.success(f"{provider_label} LLM + حارس الهلوسة ✓")
+        if llm_status.get("model"):
+            st.caption(f"النموذج النشط: {llm_status['model']}")
+    else:
+        st.info("الوضع الحتمي المحلي — لا يُرسل أي طلب إلى مزوّد خارجي.")
+
     if st.button("توليد التقرير الرسمي", type="primary", key="generate-report"):
         try:
             st.session_state.report_state = api_request(
@@ -358,6 +383,20 @@ def render_report_editor(overrides: dict[str, float]) -> None:
                 )
 
             render_provenance_text(str(block.get("content", "")))
+            generation_mode = block.get("generation_mode")
+            block_provider = str(block.get("llm_provider") or "deterministic")
+            block_provider_label = provider_names.get(block_provider, block_provider)
+            if generation_mode == "llm":
+                st.caption(
+                    f"تم تحرير هذه الفقرة عبر {block_provider_label} LLM؛ "
+                    f"إعادات Guardrail: {block.get('guardrail_retries', 0)}."
+                )
+            elif generation_mode == "deterministic_fallback":
+                st.caption(
+                    f"تم تحرير هذه الفقرة بالوضع الحتمي (Fallback)؛ "
+                    f"المزوّد: {block_provider_label}؛ "
+                    f"إعادات Guardrail: {block.get('guardrail_retries', 0)}."
+                )
             guardrail = block.get("guardrail", {})
             with st.expander("تفاصيل فحص Guardrail"):
                 st.json(guardrail)
