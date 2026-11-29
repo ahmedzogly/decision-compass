@@ -43,6 +43,7 @@ html, body, [class*="css"], .stApp { direction: rtl; text-align: right; }
 .dc-badge.guardrail-ok { color: #067647; background: #ecfdf3; border: 1px solid #abefc6; }
 .dc-badge.guardrail-failed { color: #b42318; background: #fef3f2; border: 1px solid #fecdca; }
 .dc-muted { color: #667085; font-size: .9rem; }
+st.json, pre, code { direction: ltr !important; text-align: left !important; }
 </style>
 """
 
@@ -56,6 +57,7 @@ def api_request(
     path: str,
     *,
     base_url: str = API_BASE_URL,
+    timeout: float | None = None,
     **kwargs: Any,
 ) -> Any:
     """Call the local FastAPI backend and normalize connection/HTTP errors."""
@@ -63,10 +65,18 @@ def api_request(
         response = httpx.request(
             method,
             f"{base_url.rstrip('/')}{path}",
-            timeout=httpx.Timeout(3.0, connect=1.0),
+            timeout=httpx.Timeout(timeout or 3.0, connect=1.0),
             trust_env=False,
             **kwargs,
         )
+    except httpx.TimeoutException as exc:
+        raise BackendError(
+            "انتهت مهلة انتظار نموذج الذكاء الاصطناعي، يرجى المحاولة مرة أخرى."
+        ) from exc
+    except httpx.ConnectError as exc:
+        raise BackendError(
+            f"تعذر الاتصال بخادم FastAPI على {base_url}. تحقق من تشغيل الخادم ثم أعد المحاولة."
+        ) from exc
     except httpx.RequestError as exc:
         raise BackendError(
             f"تعذر الاتصال بخادم FastAPI على {base_url}. تحقق من تشغيل الخادم ثم أعد المحاولة."
@@ -206,17 +216,24 @@ def render_causal_flow(trace: dict[str, Any], title: str) -> None:
     fig = go.Figure(
         go.Sankey(
             arrangement="snap",
-            node={"label": node_names, "pad": 18, "thickness": 18},
+            node={
+                "label": node_names,
+                "pad": 22,
+                "thickness": 18,
+                "line": {"color": "rgba(0,0,0,0)", "width": 0},
+            },
             link={
                 "source": source_indexes,
                 "target": target_indexes,
                 "value": [1] * len(source_indexes),
                 "label": link_labels,
+                "color": "rgba(160, 174, 192, 0.25)",
                 "hovertemplate": "%{source.label} → %{target.label}<br>%{label}<extra></extra>",
             },
+            textfont={"size": 13, "color": "#FFFFFF"},
         )
     )
-    fig.update_layout(height=360, margin={"l": 10, "r": 10, "t": 15, "b": 15})
+    fig.update_layout(height=420, margin={"l": 10, "r": 10, "t": 15, "b": 15})
     st.plotly_chart(fig, use_container_width=True, key=f"causal-{title}")
 
 
@@ -291,20 +308,22 @@ def update_report_section(section_id: str, action: str, user_note: str | None = 
     if not report_state:
         st.error("ولّد التقرير أولاً قبل تحرير أي كتلة.")
         return
-    try:
-        response = api_request(
-            "POST",
-            "/reports/edit-section",
-            json={
-                "report_state": report_state,
-                "section_id": section_id,
-                "action": action,
-                "user_note": user_note,
-            },
-        )
-    except BackendError as exc:
-        st.error(str(exc))
-        return
+    with st.spinner("جارٍ إعادة الصياغة عبر النموذج اللغوي وفحص الهلوسة..."):
+        try:
+            response = api_request(
+                "POST",
+                "/reports/edit-section",
+                timeout=65.0,
+                json={
+                    "report_state": report_state,
+                    "section_id": section_id,
+                    "action": action,
+                    "user_note": user_note,
+                },
+            )
+        except BackendError as exc:
+            st.error(str(exc))
+            return
 
     updated_state = dict(report_state)
     updated_sections = dict(updated_state.get("sections", {}))
@@ -398,7 +417,7 @@ def render_report_editor(overrides: dict[str, float]) -> None:
                     f"إعادات Guardrail: {block.get('guardrail_retries', 0)}."
                 )
             guardrail = block.get("guardrail", {})
-            with st.expander("تفاصيل فحص Guardrail"):
+            with st.expander("تفاصيل فحص Guardrail", expanded=False):
                 st.json(guardrail)
 
             short_col, deepen_col = st.columns(2)
@@ -495,10 +514,10 @@ def run_dashboard() -> None:
     }
     tab_scenarios, tab_temporal, tab_report, tab_governance = st.tabs(
         [
-            "١. السيناريوهات والإنذار المبكر",
-            "٢. المقارنة الزمنية والفجوات",
-            "٣. التقرير الرسمي والمحرر",
-            "٤. الحوكمة وسجل التدقيق",
+            "١. السيناريوهات",
+            "٢. المقارنة الزمنية",
+            "٣. التقرير والمحرر",
+            "٤. الحوكمة",
         ]
     )
 
@@ -510,26 +529,27 @@ def run_dashboard() -> None:
         except BackendError as exc:
             st.error(str(exc))
         else:
-            kpi_1, kpi_2, kpi_3, kpi_4 = st.columns(4)
-            kpi_1.metric(
+            kpi_row_1 = st.columns(2)
+            kpi_row_2 = st.columns(2)
+            kpi_row_1[0].metric(
                 "التغير في العجز الكلي",
                 f"{format_number(current_oil.get('delta_deficit'))} مليار ج.م",
                 help="ناتج محرك FiscalEngine لمسار النفط.",
             )
-            kpi_2.metric(
+            kpi_row_1[1].metric(
                 "العجز كنسبة من الناتج",
-                f"{format_number(current_oil.get('deficit_pct_gdp'), 4)}%",
+                f"{format_number(current_oil.get('deficit_pct_gdp'), 2)}%",
             )
-            kpi_3.metric(
+            kpi_row_2[0].metric(
                 "تغير الفوائد: محلي + خارجي",
                 f"{format_number(current_rate.get('delta_domestic'))} + "
                 f"{format_number(current_rate.get('delta_external'))} مليار ج.م",
                 delta=f"الإجمالي من المحرك: {format_number(current_rate.get('delta_interest'))} مليار ج.م",
                 delta_color="off",
             )
-            kpi_4.metric(
-                "الفوائد إلى الإيرادات (قيمة نسبية)",
-                format_number(current_rate.get("interest_to_revenue"), 4),
+            kpi_row_2[1].metric(
+                "الفوائد إلى الإيرادات (نسبة مئوية)",
+                f"{format_number(current_rate.get('interest_to_revenue') * 100, 1)}%",
             )
 
             st.caption(

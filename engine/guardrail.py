@@ -12,6 +12,17 @@ from typing import Any, Iterable
 
 _ARABIC_TO_ASCII_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬−", "01234567890123456789.,-")
 _NUMBER_PATTERN = re.compile(r"(?<![A-Za-z0-9_])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?")
+_STRUCTURAL_REFERENCE_PATTERN = re.compile(
+    r"""
+    (?<!\d)\d{2,4}\s*/\s*\d{2,4}(?!\d)
+    |(?<![\d.,])(?:199\d|20\d{2})(?![\d.,])
+    |(?<![A-Za-z])(?:صفحة|ص|page|p)\s*\.?\s*\d+(?:,\d{3})*
+    |(?:جدول|table)\s*\.?\s*\d+[a-z]?
+    |(?:القسم|قسم)\s+(?:ال)?(?:أول|أولى|ثاني|ثانية|ثالث|ثالثة|رابع|رابعة|خامس|خامسة|سادس|سادسة|سابع|سابعة|ثامن|ثامنة|تاسع|تاسعة|عاشر|عاشرة)
+    |(?:section|تقرير|report)\s*\.?\s*\d+[a-z]?
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
 
 
 def normalize_arabic_digits(text: str) -> str:
@@ -111,10 +122,11 @@ def verify_table_integrity(
 
 
 def _extract_numbers_from_text(text: str) -> list[tuple[str, float, bool]]:
-    """Extract (raw_token, float_value, is_percent) tuples after normalizing Arabic digits."""
+    """Extract numeric claims after normalizing digits and masking references."""
     normalized = normalize_arabic_digits(text)
+    filtered = _STRUCTURAL_REFERENCE_PATTERN.sub(" ", normalized)
     extracted: list[tuple[str, float, bool]] = []
-    for match in _NUMBER_PATTERN.finditer(normalized):
+    for match in _NUMBER_PATTERN.finditer(filtered):
         token = match.group(0)
         is_pct = token.endswith("%")
         clean = token.rstrip("%").replace(",", "")
@@ -140,9 +152,20 @@ def verify_report_numbers(
 
     ungrounded: list[dict[str, Any]] = []
     for token, val, is_pct in extracted:
-        matched = any(abs(val - ref) <= tolerance for ref in allowed)
-        if not matched and is_pct:
-            matched = any(abs((val / 100.0) - ref) <= tolerance for ref in allowed)
+        if is_pct:
+            percent_tolerance = min(tolerance, 0.01)
+            matched = any(abs(val - ref) <= percent_tolerance for ref in allowed)
+            if not matched:
+                fraction = val / 100.0
+                for ref in allowed:
+                    fraction_tolerance = min(tolerance / 100.0, 0.01)
+                    if ref != 0:
+                        fraction_tolerance = min(fraction_tolerance, abs(ref) * 0.005)
+                    if abs(fraction - ref) <= fraction_tolerance:
+                        matched = True
+                        break
+        else:
+            matched = any(abs(val - ref) <= tolerance for ref in allowed)
         if not matched:
             ungrounded.append({"token": token, "value": val})
 

@@ -50,6 +50,13 @@ def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+def _fmt_pct(value: float | int | None) -> str:
+    """قرّب القيمة المئوية إلى خانتين عشريتين (مثال: 5.51% بدل 5.5066%)."""
+    if value is None:
+        return "غير متاح"
+    return f"{float(value):.2f}%"
+
+
 def _normalize_track(track: str) -> str:
     t = track.strip().lower()
     if t in ("oil", "oil_path", "oil_to_budget"):
@@ -294,13 +301,13 @@ class ReportSynthesizer:
                     f"{oil_bl['delta_deficit']} مليار جنيه {t_py}، بينما يرفع السيناريو المتشائم "
                     f"({oil_dn['brent_usd']} دولار {t_asm}) العجز الكلي بمقدار "
                     f"{oil_dn['delta_deficit']} مليار جنيه {t_py} لتصل نسبته إلى "
-                    f"{oil_dn['deficit_pct_gdp']}% من الناتج المحلي {t_py}."
+                    f"{_fmt_pct(oil_dn['deficit_pct_gdp'])} من الناتج المحلي {t_py}."
                 )
             if has_rate:
                 rt_dn = ctx["rate_scenarios"]["downside"]
                 parts.append(
-                    f"وفي مسار الفائدة، يؤدي ارتفاع الفائدة العالمية إلى {rt_dn['global_rate_pct']}% {t_asm} "
-                    f"مقابل {base['budget_reference_rate']}% {t_asm} إلى زيادة فاتورة الفوائد السنوية بمقدار "
+                    f"وفي مسار الفائدة، يؤدي ارتفاع الفائدة العالمية إلى {_fmt_pct(rt_dn['global_rate_pct'])} {t_asm} "
+                    f"مقابل {_fmt_pct(base['budget_reference_rate'])} {t_asm} إلى زيادة فاتورة الفوائد السنوية بمقدار "
                     f"{rt_dn['delta_interest']} مليار جنيه {t_py}، ما يرفع نسبة الفوائد إلى الإيرادات إلى "
                     f"{rt_dn['interest_to_revenue']} {t_py}."
                 )
@@ -311,19 +318,19 @@ class ReportSynthesizer:
                     short_parts.append(
                         f"صدمة برنت عند {oil_dn['brent_usd']} دولار/برميل {t_asm} ترفع العجز "
                         f"بمقدار {oil_dn['delta_deficit']} مليار جنيه إلى "
-                        f"{oil_dn['deficit_pct_gdp']}% من الناتج {t_py}."
+                        f"{_fmt_pct(oil_dn['deficit_pct_gdp'])} من الناتج {t_py}."
                     )
                 if has_rate:
                     rt_dn = ctx["rate_scenarios"]["downside"]
                     short_parts.append(
-                        f"وصدمة الفائدة العالمية عند {rt_dn['global_rate_pct']}% {t_asm} تزيد "
+                        f"وصدمة الفائدة العالمية عند {_fmt_pct(rt_dn['global_rate_pct'])} {t_asm} تزيد "
                         f"الفوائد بمقدار {rt_dn['delta_interest']} مليار جنيه {t_py}."
                     )
                 text = "ملخص وزاري: " + " ".join(short_parts)
             elif style == "deepen":
                 text = (
                     " ".join(parts)
-                    + f" يستند هذا التقييم إلى مستهدف عجز كلي معلن بنسبة {base['deficit_pct_gdp_target']}% من الناتج {t_off} "
+                    + f" يستند هذا التقييم إلى مستهدف عجز كلي معلن بنسبة {_fmt_pct(base['deficit_pct_gdp_target'])} من الناتج {t_off} "
                     f"وإجمالي إيرادات مقدرة بقيمة {base['total_revenue_budget']} مليار جنيه {t_asm}."
                 )
             else:
@@ -335,13 +342,13 @@ class ReportSynthesizer:
                 f"{ytd['revenue']} مليار جنيه {t_off} مقابل مصروفات بلغت {ytd['expenditure']} مليار جنيه {t_off}، "
                 f"استحوذت مدفوعات الفوائد منها على {ytd['interest']} مليار جنيه {t_off} "
                 f"(بنسبة فوائد إلى إيرادات قدرها {ytd['interest_to_revenue']} {t_off})، وسجل الرصيد الكلي "
-                f"{ytd['overall_balance']} مليار جنيه {t_off} ({ytd['overall_balance_pct_gdp']}% من الناتج {t_off})."
+                f"{ytd['overall_balance']} مليار جنيه {t_off} ({_fmt_pct(ytd['overall_balance_pct_gdp'])} من الناتج {t_off})."
             )
             if style == "shorten":
                 text = (
                     f"سجل الأداء الفعلي في يوليو–أغسطس 2026/27 (ورقة 11) فوائد بقيمة {ytd['interest']} مليار جنيه {t_off} "
                     f"من أصل إيرادات قدرها {ytd['revenue']} مليار جنيه {t_off} وعجزاً كلياً بنسبة "
-                    f"{ytd['overall_balance_pct_gdp']}% من الناتج {t_off}."
+                    f"{_fmt_pct(ytd['overall_balance_pct_gdp'])} من الناتج {t_off}."
                 )
             elif style == "deepen":
                 text = (
@@ -359,24 +366,24 @@ class ReportSynthesizer:
             def_cmp = ctx["deficit_temporal"]
             segs.append(
                 f"راجع صندوق النقد الدولي تقديره للرصيد الكلي لقطاع الموازنة لعام 2026/27 من "
-                f"{def_cmp['estimate_a']}% من الناتج في تقرير IMF 24/98 (ص{def_cmp['citation_a']['pdf_page']} PDF / "
-                f"ص{def_cmp['citation_a']['printed_page']} مطبوع) {t_off} إلى {def_cmp['estimate_b']}% من الناتج في تقرير "
+                f"{_fmt_pct(def_cmp['estimate_a'])} من الناتج في تقرير IMF 24/98 (ص{def_cmp['citation_a']['pdf_page']} PDF / "
+                f"ص{def_cmp['citation_a']['printed_page']} مطبوع) {t_off} إلى {_fmt_pct(def_cmp['estimate_b'])} من الناتج في تقرير "
                 f"IMF 26/69 (ص{def_cmp['citation_b']['pdf_page']} PDF / ص{def_cmp['citation_b']['printed_page']} مطبوع) {t_off}، "
-                f"بفجوة زمنية قدرها {def_cmp['gap']} نقطة مئوية {t_py}."
+                f"بفجوة زمنية قدرها {_fmt_pct(def_cmp['gap'])} نقطة مئوية {t_py}."
             )
             if has_oil:
                 o_cmp = ctx["oil_temporal"]
                 segs.append(
-                    f"وفي بند دعم الوقود لعام 2026/27، انخفض تقدير الصندوق من {o_cmp['estimate_a']}% من الناتج "
-                    f"(ص{o_cmp['citation_a']['pdf_page']} PDF) {t_off} إلى {o_cmp['estimate_b']}% من الناتج "
-                    f"(ص{o_cmp['citation_b']['pdf_page']} PDF) {t_off} بفارق {o_cmp['gap']} نقطة مئوية {t_py}."
+                    f"وفي بند دعم الوقود لعام 2026/27، انخفض تقدير الصندوق من {_fmt_pct(o_cmp['estimate_a'])} من الناتج "
+                    f"(ص{o_cmp['citation_a']['pdf_page']} PDF) {t_off} إلى {_fmt_pct(o_cmp['estimate_b'])} من الناتج "
+                    f"(ص{o_cmp['citation_b']['pdf_page']} PDF) {t_off} بفارق {_fmt_pct(o_cmp['gap'])} نقطة مئوية {t_py}."
                 )
             if has_rate:
                 r_cmp = ctx["rate_temporal"]
                 segs.append(
-                    f"في المقابل، ارتفع تقدير فاتورة الفوائد لعام 2026/27 من {r_cmp['estimate_a']}% من الناتج "
-                    f"(ص{r_cmp['citation_a']['pdf_page']} PDF) {t_off} إلى {r_cmp['estimate_b']}% من الناتج "
-                    f"(ص{r_cmp['citation_b']['pdf_page']} PDF) {t_off} بفجوة موجبة قدرها {r_cmp['gap']} نقطة مئوية {t_py}."
+                    f"في المقابل، ارتفع تقدير فاتورة الفوائد لعام 2026/27 من {_fmt_pct(r_cmp['estimate_a'])} من الناتج "
+                    f"(ص{r_cmp['citation_a']['pdf_page']} PDF) {t_off} إلى {_fmt_pct(r_cmp['estimate_b'])} من الناتج "
+                    f"(ص{r_cmp['citation_b']['pdf_page']} PDF) {t_off} بفجوة موجبة قدرها {_fmt_pct(r_cmp['gap'])} نقطة مئوية {t_py}."
                 )
             text = segs[0] if style == "shorten" else " ".join(segs)
 
@@ -427,10 +434,10 @@ class ReportSynthesizer:
                 )
                 lines.append(
                     f"مسار برنت: متفائل ({u['brent_usd']} دولار {t_asm}) يغير العجز بمقدار {u['delta_deficit']} مليار جنيه "
-                    f"ليصبح {u['deficit_pct_gdp']}% من الناتج {t_py}؛ أساسي ({b['brent_usd']} دولار {t_asm}) يضيف "
-                    f"{b['delta_deficit']} مليار جنيه ليبلغ العجز {b['deficit_pct_gdp']}% من الناتج {t_py}؛ "
+                    f"ليصبح {_fmt_pct(u['deficit_pct_gdp'])} من الناتج {t_py}؛ أساسي ({b['brent_usd']} دولار {t_asm}) يضيف "
+                    f"{b['delta_deficit']} مليار جنيه ليبلغ العجز {_fmt_pct(b['deficit_pct_gdp'])} من الناتج {t_py}؛ "
                     f"متشائم ({d['brent_usd']} دولار {t_asm}) يضيف {d['delta_deficit']} مليار جنيه ليصل العجز إلى "
-                    f"{d['deficit_pct_gdp']}% من الناتج {t_py}."
+                    f"{_fmt_pct(d['deficit_pct_gdp'])} من الناتج {t_py}."
                 )
             if has_rate:
                 ru, rb, rd = (
@@ -439,23 +446,23 @@ class ReportSynthesizer:
                     ctx["rate_scenarios"]["downside"],
                 )
                 lines.append(
-                    f"مسار الفائدة العالمية: متفائل ({ru['global_rate_pct']}% {t_asm}) يخفض الفوائد بمقدار "
+                    f"مسار الفائدة العالمية: متفائل ({_fmt_pct(ru['global_rate_pct'])} {t_asm}) يخفض الفوائد بمقدار "
                     f"{ru['delta_interest']} مليار جنيه لتبلغ نسبتها للإيرادات {ru['interest_to_revenue']} {t_py}؛ "
-                    f"أساسي ({rb['global_rate_pct']}% {t_asm}) يبقي التغير عند {rb['delta_interest']} مليار جنيه "
+                    f"أساسي ({_fmt_pct(rb['global_rate_pct'])} {t_asm}) يبقي التغير عند {rb['delta_interest']} مليار جنيه "
                     f"ونسبة الفوائد للإيرادات عند {rb['interest_to_revenue']} {t_py}؛ "
-                    f"متشائم ({rd['global_rate_pct']}% {t_asm}) يرفع الفوائد بمقدار {rd['delta_interest']} مليار جنيه "
+                    f"متشائم ({_fmt_pct(rd['global_rate_pct'])} {t_asm}) يرفع الفوائد بمقدار {rd['delta_interest']} مليار جنيه "
                     f"ونسبتها للإيرادات إلى {rd['interest_to_revenue']} {t_py}."
                 )
             if style == "shorten" and has_oil:
                 d = ctx["oil_scenarios"]["downside"]
                 text = (
                     f"ملخص السيناريو المتشائم: عند برنت {d['brent_usd']} دولار {t_asm} يرتفع العجز بمقدار "
-                    f"{d['delta_deficit']} مليار جنيه ليصل إلى {d['deficit_pct_gdp']}% من الناتج {t_py}."
+                    f"{d['delta_deficit']} مليار جنيه ليصل إلى {_fmt_pct(d['deficit_pct_gdp'])} من الناتج {t_py}."
                 )
                 if has_rate:
                     rd = ctx["rate_scenarios"]["downside"]
                     text += (
-                        f" وعند فائدة عالمية {rd['global_rate_pct']}% {t_asm} تزيد الفوائد بمقدار "
+                        f" وعند فائدة عالمية {_fmt_pct(rd['global_rate_pct'])} {t_asm} تزيد الفوائد بمقدار "
                         f"{rd['delta_interest']} مليار جنيه {t_py}."
                     )
             else:
@@ -465,8 +472,8 @@ class ReportSynthesizer:
             gap_def = ctx["deficit_temporal"]["knowledge_gaps"][0]
             segs = [
                 f"رُصدت فجوة تعريفية جوهرية بين تقدير الرصيد الكلي لقطاع الموازنة في IMF 26/69 البالغ "
-                f"{gap_def['external_estimate']}% من الناتج (ص28 PDF) {t_off} ومستهدف البيان المالي المعلن عند "
-                f"{gap_def['domestic_benchmark_value']}% من الناتج {t_off}، بفارق {gap_def['discrepancy_pp']} نقطة مئوية {t_py} "
+                f"{_fmt_pct(gap_def['external_estimate'])} من الناتج (ص28 PDF) {t_off} ومستهدف البيان المالي المعلن عند "
+                f"{_fmt_pct(gap_def['domestic_benchmark_value'])} من الناتج {t_off}، بفارق {_fmt_pct(gap_def['discrepancy_pp'])} نقطة مئوية {t_py} "
                 "يرجع إلى اختلاف تغطية الجهات الموازنية وافتراضات الفوائد وسعر الصرف."
             ]
             if has_rate:
@@ -478,8 +485,8 @@ class ReportSynthesizer:
             if has_oil and style == "deepen":
                 gap_oil = ctx["oil_temporal"]["knowledge_gaps"][0]
                 segs.append(
-                    f"وفي دعم الوقود، يبلغ مخصص الموازنة المنسوب للناتج {gap_oil['domestic_benchmark_value']}% {t_py} "
-                    f"مقابل تقدير الصندوق البالغ {gap_oil['external_estimate']}% من الناتج {t_off} (فارق {gap_oil['discrepancy_pp']} نقطة مئوية {t_py})."
+                    f"وفي دعم الوقود، يبلغ مخصص الموازنة المنسوب للناتج {_fmt_pct(gap_oil['domestic_benchmark_value'])} {t_py} "
+                    f"مقابل تقدير الصندوق البالغ {_fmt_pct(gap_oil['external_estimate'])} من الناتج {t_off} (فارق {_fmt_pct(gap_oil['discrepancy_pp'])} نقطة مئوية {t_py})."
                 )
             text = segs[0] if style == "shorten" else " ".join(segs)
 
@@ -497,7 +504,7 @@ class ReportSynthesizer:
                 )
             recs.append(
                 f"تحديث سجل الافتراضات فور صدور البيان المالي التفصيلي لعام 2026/27 ومطابقة تعريف عجز الموازنة المستهدف "
-                f"({base['deficit_pct_gdp_target']}% من الناتج {t_off}) مع جداول المراجعة الدورية لصندوق النقد."
+                f"({_fmt_pct(base['deficit_pct_gdp_target'])} من الناتج {t_off}) مع جداول المراجعة الدورية لصندوق النقد."
             )
             text = recs[0] if style == "shorten" else " ".join(recs)
         else:
