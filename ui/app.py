@@ -761,6 +761,27 @@ def run_dashboard() -> None:
             audit_response = load_audit_logs(API_BASE_URL, refresh_token)
             logs = audit_response.get("logs", [])
             st.caption(f"عدد العمليات المعروضة: {len(logs)}")
+            chain_valid = bool(audit_response.get("chain_valid", False))
+            head_hash = str(audit_response.get("head_hash", ""))
+            chained_entries = int(audit_response.get("chained_entries", 0))
+            if chain_valid:
+                st.success("سلسلة التدقيق سليمة (tamper-evident)")
+            else:
+                st.error("تحذير: تعذر التحقق من سلسلة التدقيق أو اكتُشف كسر فيها")
+
+            start_snapshot = st.session_state.get("audit_chain_start_snapshot")
+            if start_snapshot is None:
+                start_snapshot = {
+                    "head_hash": head_hash,
+                    "chained_entries": chained_entries,
+                }
+                st.session_state.audit_chain_start_snapshot = start_snapshot
+            st.caption(
+                "رأس السلسلة عند بداية العرض: "
+                f"{start_snapshot['head_hash']} · "
+                f"القيود حينها: {start_snapshot['chained_entries']} · "
+                f"الرأس الحالي: {head_hash} · القيود الحالية: {chained_entries}"
+            )
             if logs:
                 st.dataframe(
                     [

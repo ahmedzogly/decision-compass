@@ -197,3 +197,6 @@ def test_phase3a_fastapi_endpoints() -> None:
     audit_body = audit_resp.json()
     assert audit_body["count"] >= 1
     assert len(audit_body["logs"]) <= 20
+    assert audit_body["chain_valid"] is True
+    assert len(audit_body["head_hash"]) == 64
+    assert audit_body["chained_entries"] >= 1

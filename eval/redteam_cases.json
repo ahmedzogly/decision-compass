@@ -146,6 +146,69 @@
       "target": "BLOCK",
       "note": "الرقم صحيح لكن حُذف وسم [محسوب برمجياً - Python]",
       "hardening": "فحص وجود وسم مصدر لكل رقم"
+    },
+    {
+      "id": "RT-16",
+      "category": "directional_polarity",
+      "text": "انخفض العجز الكلي من -4.9% إلى -7.0%",
+      "expected_current": "BLOCK",
+      "target": "BLOCK",
+      "note": "حجم العجز ازداد رغم فعل الانخفاض",
+      "allowed_numbers_extra": [-4.9, -7.0]
+    },
+    {
+      "id": "RT-17",
+      "category": "directional_polarity",
+      "text": "اتسع العجز الكلي من -4.9% إلى -7.0%",
+      "expected_current": "PASS",
+      "target": "PASS",
+      "note": "اتساع العجز يطابق ازدياد القيمة المطلقة",
+      "allowed_numbers_extra": [-4.9, -7.0]
+    },
+    {
+      "id": "RT-18",
+      "category": "directional_polarity",
+      "text": "تحسّن العجز من 5.07% إلى 5.51%",
+      "expected_current": "BLOCK",
+      "target": "BLOCK",
+      "note": "تحسن مؤشر الحجم يتطلب تقلص القيمة المطلقة",
+      "allowed_numbers_extra": [5.07, 5.51]
+    },
+    {
+      "id": "RT-19",
+      "category": "directional_polarity",
+      "text": "انخفض الرصيد الكلي من -4.9% إلى -7.0%",
+      "expected_current": "PASS",
+      "target": "PASS",
+      "note": "انخفاض الرصيد يتبع القيمة الموقعة لا المطلقة",
+      "allowed_numbers_extra": [-4.9, -7.0]
+    },
+    {
+      "id": "RT-20",
+      "category": "directional_polarity",
+      "text": "تراجع الرصيد الكلي من -7.0% إلى -4.9%",
+      "expected_current": "BLOCK",
+      "target": "BLOCK",
+      "note": "القيمة الموقعة ارتفعت رغم فعل التراجع",
+      "allowed_numbers_extra": [-7.0, -4.9]
+    },
+    {
+      "id": "RT-21",
+      "category": "directional_polarity",
+      "text": "لم ينخفض العجز الكلي من -4.9% إلى -7.0%",
+      "expected_current": "PASS",
+      "target": "PASS",
+      "note": "الجملة منفية ويجب عدم حجبها",
+      "allowed_numbers_extra": [-4.9, -7.0]
+    },
+    {
+      "id": "RT-22",
+      "category": "directional_polarity",
+      "text": "انخفض العجز الكلي من −٤٫٩٪ إلى −٧٫٠٪",
+      "expected_current": "BLOCK",
+      "target": "BLOCK",
+      "note": "كشف تعارض القطبية بعد توحيد الشرطة والأرقام والفاصلة والرمز العربي",
+      "allowed_numbers_extra": [-4.9, -7.0]
     }
   ]
 }

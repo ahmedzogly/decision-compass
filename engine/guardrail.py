@@ -8,6 +8,7 @@ Implements:
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Iterable
 
 _ARABIC_TO_ASCII_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬−", "01234567890123456789.,-")
@@ -138,6 +139,168 @@ def _extract_numbers_from_text(text: str) -> list[tuple[str, float, bool]]:
     return extracted
 
 
+_MAGNITUDE_INDICATORS: dict[str, tuple[str, ...]] = {
+    "deficit": ("العجز الكلي", "العجز"),
+    "debt": ("الدين", "ديون"),
+    "interest": ("الفوائد", "الفائدة"),
+    "support": ("دعم الوقود", "الدعم", "الدعم البترولي"),
+}
+_SIGNED_INDICATORS: dict[str, tuple[str, ...]] = {
+    "overall_balance": ("الرصيد الكلي",),
+    "primary_balance": ("الرصيد الأولي", "الرصيد الاولي"),
+    "surplus": ("الفائض", "فائض"),
+    "growth": ("النمو", "نمو"),
+}
+
+_INCREASE_ACTIONS = (
+    "ارتفع", "ارتفعت", "يرتفع", "ترتفع", "زاد", "زادت", "يزيد", "تزيد",
+    "اتسع", "اتسعت", "يتسع", "تتسع", "تفاقم", "تفاقمت", "يتفاقم", "تتفاقم",
+    "تضخم", "تضخمت", "يتضخم", "تنمو", "نما", "نمت", "ينمو",
+)
+_DECREASE_ACTIONS = (
+    "انخفض", "انخفضت", "ينخفض", "تنخفض", "تراجع", "تراجعت", "يتراجع", "تتراجع",
+    "تقلص", "تقلصت", "يتقلص", "تتقلص", "هبط", "هبطت", "يهبط", "تهبط",
+)
+_IMPROVEMENT_ACTIONS = ("تحسن", "تحسنت", "يتحسن", "تتحسن")
+_DETERIORATION_ACTIONS = ("تدهور", "تدهورت", "يتدهور", "تتدهور")
+_NEGATION_PATTERN = re.compile(r"(?:^|\s)(?:لم|لا|ليس|ليست|ما)\s+(?:\S+\s+){0,1}$")
+_POLARITY_NUMBER = (
+    r"(?:\(\s*[+-]?\d+(?:,\d{3})*(?:\.\d+)?\s*\)"
+    r"|[+-]?\d+(?:,\d{3})*(?:\.\d+)?)"
+)
+_POLARITY_PAIR_PATTERN = re.compile(
+    rf"(?P<connector>(?<!\w)من|(?<!\w)بين)\s*"
+    rf"(?P<first>{_POLARITY_NUMBER})\s*%?"
+    rf"(?P<bridge>(?:\s+(?!إلى(?:\s|$)|الى(?:\s|$)|و(?:\s|$))\S+){{0,8}})?"
+    rf"\s*(?:إلى|الى|و|حتى)\s*(?P<second>{_POLARITY_NUMBER})\s*%?",
+    re.IGNORECASE,
+)
+_BIDI_FORMAT_CHARACTERS = {
+    "\u061c", "\u200e", "\u200f", "\u202a", "\u202b", "\u202c",
+    "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069",
+}
+
+
+def _normalize_polarity_text(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", normalize_arabic_digits(text))
+    normalized = normalized.replace("٪", "%")
+    return "".join(
+        character
+        for character in normalized
+        if character not in _BIDI_FORMAT_CHARACTERS
+        and unicodedata.category(character) != "Mn"
+    )
+
+
+def _indicator_spans(text: str) -> list[tuple[str, int, int]]:
+    spans: list[tuple[str, int, int]] = []
+    for kind, indicator_map in (
+        ("magnitude", _MAGNITUDE_INDICATORS),
+        ("signed", _SIGNED_INDICATORS),
+    ):
+        for terms in indicator_map.values():
+            for term in terms:
+                pattern = re.compile(rf"(?<!\w){re.escape(term)}(?!\w)")
+                spans.extend(
+                    (kind, match.start(), match.end())
+                    for match in pattern.finditer(text)
+                )
+    return spans
+
+
+def _action_spans(text: str) -> list[tuple[str, re.Match[str]]]:
+    actions = (
+        ("increase", _INCREASE_ACTIONS),
+        ("decrease", _DECREASE_ACTIONS),
+        ("improve", _IMPROVEMENT_ACTIONS),
+        ("deteriorate", _DETERIORATION_ACTIONS),
+    )
+    matches: list[tuple[str, re.Match[str]]] = []
+    for action, terms in actions:
+        for term in terms:
+            pattern = re.compile(rf"(?<!\w){re.escape(term)}(?!\w)")
+            matches.extend((action, match) for match in pattern.finditer(text))
+    return matches
+
+
+def _parse_polarity_number(token: str) -> float:
+    cleaned = token.strip().replace(",", "")
+    if cleaned.startswith("(") and cleaned.endswith(")"):
+        return -abs(float(cleaned[1:-1].strip()))
+    return float(cleaned)
+
+
+def _verify_directional_polarity(
+    text: str,
+) -> tuple[list[str], list[str]]:
+    normalized = _normalize_polarity_text(text)
+    indicators = _indicator_spans(normalized)
+    actions = _action_spans(normalized)
+    pairs = list(_POLARITY_PAIR_PATTERN.finditer(normalized))
+    violations: list[str] = []
+    unchecked: list[str] = []
+
+    if not pairs:
+        if indicators and actions:
+            unchecked.append("Directional wording has no explicit numeric pair to compare.")
+        return violations, unchecked
+
+    for pair in pairs:
+        prior_words = list(re.finditer(r"\S+", normalized[: pair.start()]))
+        window_start = prior_words[-8].start() if len(prior_words) >= 8 else 0
+        window = normalized[window_start : pair.start()]
+        local_indicators = [
+            span for span in _indicator_spans(window)
+        ]
+        local_actions = _action_spans(window)
+        if not local_indicators or not local_actions:
+            unchecked.append(
+                "A numeric pair was found without one nearby known indicator and action.")
+            continue
+
+        indicator_kinds = {kind for kind, _, _ in local_indicators}
+        action_types = {action for action, _ in local_actions}
+        if len(indicator_kinds) != 1 or len(action_types) != 1:
+            unchecked.append("Nearby indicators or actions are ambiguous.")
+            continue
+
+        indicator_kind = next(iter(indicator_kinds))
+        action_type = next(iter(action_types))
+        action_match = local_actions[-1][1]
+        if _NEGATION_PATTERN.search(window[: action_match.start()]):
+            unchecked.append("Negated directional wording was not judged.")
+            continue
+
+        if action_type == "increase":
+            expected_direction = "increase"
+        elif action_type == "decrease":
+            expected_direction = "decrease"
+        elif action_type == "improve":
+            expected_direction = "decrease" if indicator_kind == "magnitude" else "increase"
+        else:
+            expected_direction = "increase" if indicator_kind == "magnitude" else "decrease"
+
+        first = _parse_polarity_number(pair.group("first"))
+        second = _parse_polarity_number(pair.group("second"))
+        if first == second:
+            unchecked.append("The numeric pair has no direction because its values are equal.")
+            continue
+
+        if indicator_kind == "magnitude":
+            actual_direction = "increase" if abs(second) > abs(first) else "decrease"
+        else:
+            actual_direction = "increase" if second > first else "decrease"
+
+        if actual_direction != expected_direction:
+            violations.append(
+                "Directional polarity conflict: the action contradicts the movement "
+                f"from {pair.group('first')} to {pair.group('second')} for a "
+                f"{indicator_kind} indicator."
+            )
+
+    return violations, unchecked
+
+
 def verify_report_numbers(
     generated_text: str,
     allowed_numbers: Iterable[float | int],
@@ -169,11 +332,16 @@ def verify_report_numbers(
         if not matched:
             ungrounded.append({"token": token, "value": val})
 
-    hallucination_flag = len(ungrounded) > 0
+    polarity_errors, polarity_unchecked = _verify_directional_polarity(generated_text)
+    polarity_violation = bool(polarity_errors)
+    hallucination_flag = bool(ungrounded) or polarity_violation
     return {
         "passed": not hallucination_flag,
         "hallucination_flag": hallucination_flag,
         "extracted_count": len(extracted),
         "extracted_numbers": [val for _, val, _ in extracted],
         "ungrounded_numbers": ungrounded,
+        "polarity_violation": polarity_violation,
+        "polarity_errors": polarity_errors,
+        "polarity_unchecked": polarity_unchecked,
     }

@@ -26,20 +26,24 @@ decision-compass/
 │   ├── EVALUATION_FRAMEWORK.md
 │   ├── PROPOSAL_MVP_V2.md
 │   └── SCENARIOS_AND_ASSUMPTIONS.md
-├── engine/                 # النواة الحسابية والعملاء وتحقق Guardrail
-│   ├── __init__.py
-│   ├── fiscal_engine.py    # محرك السيناريوهات (مسار النفط + مسار الفائدة) وسجل المراجعة
-│   ├── guardrail.py        # فحص سلامة الجداول والتحقق من أرقام النصوص
-│   ├── llm_client.py       # عملاء OpenAI-compatible مع وضع حتمي آمن
+├── engine/                 # المحرك والعملاء والحارس وسجل التدقيق
+│   ├── audit_trail.py      # سلسلة JSONL من نوع tamper-evident
+│   ├── fiscal_engine.py    # محرك السيناريوهات وسجل التشغيل
+│   ├── guardrail.py        # الأرقام والقطبية الاتجاهية
+│   ├── llm_client.py       # عميل LLM اختياري مع وضع حتمي
 │   └── report_synthesizer.py # التقرير الرسمي والمحرر الجزئي
-├── eval/                   # المجموعة الذهبية ومحرك التقييم الآلي
+├── eval/                   # Golden Set وRed-Team
 │   ├── golden_set_schema.json
+│   ├── redteam_cases.json
 │   ├── run_evaluation.py
 │   └── EVALUATION_RESULTS.md
+├── scripts/
+│   └── tamper_demo.py      # عرض كشف العبث على نسخة مؤقتة
 ├── tests/                  # اختبارات pytest الآلية
+│   ├── test_audit_chain.py
 │   ├── test_engine.py
 │   ├── test_evaluation.py
-│   └── test_llm_integration.py
+│   └── test_guardrail_redteam.py
 ├── AGENTS.md               # الدليل الموحد لأي وكيل برمجي أو نموذج لغوي
 ├── CLAUDE.md               # مرجع مختصر يشير إلى AGENTS.md
 ├── PROGRESS.md             # سجل التقدم وحالة التسليم بين الجلسات
@@ -50,7 +54,69 @@ decision-compass/
 
 ---
 
-## التثبيت والتشغيل المحلي السريع
+## المعمارية الحالية المبنية فعلياً — MVP v0.3.1
+
+الاستخراج من المستندات يدوي ومراجع إلى `source_extracts.json`؛ لا يوجد مسار رفع أو استخراج آلي في MVP.
+
+```mermaid
+flowchart TD
+    Analyst["Policy analyst"] --> UI["Streamlit interface"]
+    UI --> API["FastAPI twelve endpoints"]
+    API --> Engine["FiscalEngine"]
+    API --> Compare["Temporal comparator"]
+    API --> Reports["Report synthesizer"]
+    Reports --> Guard["Number and polarity guard"]
+    Reports --> LLM["Optional text editor"]
+    LLM --> Guard
+    Sources["Source documents"] --> Manual["Manual extraction"]
+    Manual --> JSON["source_extracts JSON"]
+    JSON --> RAG["Local hybrid retrieval"]
+    API --> Audit["AuditTrail SHA256 chain"]
+    Audit --> Ledger["JSONL audit log"]
+    Audit --> Head["Captured session head"]
+```
+
+## المعمارية المستقبلية — Phase 2 Blueprint
+
+```mermaid
+flowchart TD
+    Sources["Source PDFs and Excel"] --> Docling["Docling tables"]
+    Sources --> Vision["Qwen VL review"]
+    Docling --> Human["Human verification"]
+    Vision --> Human
+    Human --> Facts["Bitemporal financial facts"]
+    Facts --> Store["Approved fact store"]
+    Store --> Qdrant["Qdrant retrieval"]
+    Analyst["Policy analyst"] --> Planner["Query Planner"]
+    Planner --> Shield["Three layer Fail Closed shield"]
+    Shield --> Evaluator["Safe expression evaluator"]
+    Evaluator --> Engine["FiscalEngine functions"]
+    Evaluator --> Shock["Shock zero check"]
+    Shock --> AST["AST Gate sandbox"]
+    Engine --> Review["Human approval"]
+    AST --> Review
+    Review --> Draft["SANDBOX DRAFT"]
+    Draft --> Promote["Equation promotion"]
+    Promote --> Engine
+    Engine --> Alerts["Event driven alerts"]
+    Audit["WORM HSM and Row Level RBAC"] --> Shield
+    Glossary["Sovereign bilingual glossary"] --> Shield
+```
+
+> لم يُتحقق من صياغة Mermaid آلياً؛ انتهت مهلة تشغيل `npx @mermaid-js/mermaid-cli`.
+
+### نتائج التشغيل الفعلية في هذه الجلسة
+
+| الفحص | النتيجة الفعلية |
+|---|---|
+| `py -3.13 -m pytest -v` بعد فحص القطبية | 60 passed، 6 xfailed، 0 failed. |
+| Red-Team المحدد | 17 passed و6 xfailed من 23 اختباراً؛ لا توجد XPASS(strict). |
+| `py -3.13 eval/run_evaluation.py` | Golden Set: 20/20 PASS؛ numerical accuracy 100.0%، citation grounding 100.0%، calculation hallucination 0.0%، ومتوسط 3.21 ms للسؤال في التشغيل النهائي. |
+| سجل التدقيق المحلي عند الفحص | valid؛ 979 legacy و90 chained من أصل 1069 قيداً في اللقطة النهائية. |
+| Red-Team حي | لم يُشغّل؛ لم تتوفر `SOVEREIGNEG_API_KEY` أو `OPENAI_API_KEY` أو `OPENROUTER_API_KEY`. لا توجد نصوص LLM حية محفوظة في المستودع أو سجل التدقيق. |
+| `py -3.13 scripts/tamper_demo.py` | النسخة قبل التلاعب صالحة؛ بعد تعديل قيد السلسلة الأخير `valid=False` عند `first_broken_index=1068`؛ `original_unchanged=true`. |
+
+هذه نتائج تشغيل محدد، وليست وعد أداء أو نتيجة اختبار حي لمزوّد LLM. لا يتوفر خط أساس يدوي لحساب خفض `Time-to-Brief`.
 
 ### 1. تفعيل البيئة الافتراضية وتثبيت الحزم
 
@@ -110,7 +176,7 @@ py -3.13 eval/run_evaluation.py
 py -3.13 -m pytest -v
 ```
 
-آخر تقييم: **20/20 PASS**، دقة رقمية **100%**، إسناد للمصادر **100%**، ومعدل هلوسة حسابية **0%**. بلغ متوسط التنفيذ والتوليد الحتمي **2.91 ms** لكل سؤال في ذلك التشغيل؛ لا يتوفر خط أساس يدوي لحساب نسبة خفض Time-to-Brief.
+آخر تقييم شُغّل في هذه الجلسة: **20/20 PASS**، دقة رقمية **100.0%**، إسناد للمصادر **100.0%**، ومعدل هلوسة حسابية **0.0%**. بلغ متوسط التنفيذ والتوليد الحتمي **3.21 ms** لكل سؤال في ذلك التشغيل؛ لا يتوفر خط أساس يدوي لحساب نسبة خفض Time-to-Brief.
 
 تحقق تكامل المرحلة 5: **35 اختباراً ناجحاً** (`py -3.13 -m pytest -v`). تم إجراء اختبار حي ناجح مع مزود `SovereignEG/Qwen3.8-27B-FP8` على تحرير فقرة `fiscal_implications` (`shorten`) مع `0` إعادات لـ Guardrail واجتياز فحص الأرقام (`hallucination_flag=False`). اختبارات الوحدة لا تزال تستخدم mocks فقط؛ لم تُستخدم مفاتيح API حقيقية في المستودع.
 
@@ -128,7 +194,7 @@ py -3.13 -m pytest -v
 | `POST` | `/reports/generate` | توليد التقرير الرسمي ذي الكتل السبع وفحص Guardrail |
 | `POST` | `/reports/edit-section` | تحرير كتلة واحدة مع Guardrail وإمكانية LLM/Fallback |
 | `GET` | `/llm/status` | عرض مزوّد التحرير ووضعه دون كشف مفاتيح |
-| `GET` | `/audit/logs` | عرض أحدث عمليات التوليد والتحرير |
+| `GET` | `/audit/logs` | عرض أحدث العمليات مع `chain_valid` ورأس السلسلة وعدد القيود المتسلسلة |
 | `GET` | `/guardrail/gs-005` | تشغيل عرض الخطأ الصامت والتحقق من سلامة الجدول |
 | `POST` | `/guardrail/verify-text` | التحقق من أرقام النص مقابل قائمة الأرقام الموثقة |
 | `POST` | `/rag/search` | البحث المحلي في البيانات والمقتطفات المصدرية |
@@ -151,3 +217,5 @@ py -3.13 -m pytest -v
 - **قرار تكامل مزودات LLM:** [docs/DECISIONS_LOG.md](docs/DECISIONS_LOG.md) — ADR-005
 - **المجموعة الذهبية:** [eval/golden_set_schema.json](eval/golden_set_schema.json)
 - **نتائج التقييم الآلي:** [eval/EVALUATION_RESULTS.md](eval/EVALUATION_RESULTS.md)
+- **خطة Red-Team وحالاتها:** [docs/GUARDRAIL_REDTEAM_PLAN.md](docs/GUARDRAIL_REDTEAM_PLAN.md) · [eval/redteam_cases.json](eval/redteam_cases.json)
+- **المقترح المحدث MVP v0.3.1 وPhase 2:** [docs/PROPOSAL_MVP_V2.md](docs/PROPOSAL_MVP_V2.md)

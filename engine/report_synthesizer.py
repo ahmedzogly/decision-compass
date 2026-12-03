@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from pydantic import BaseModel, Field
 
+from engine.audit_trail import AuditTrail, ChainedAuditLogPath
 from engine.causal_engine import CausalEngine
 from engine.fiscal_engine import DEFAULT_AUDIT_LOG_PATH, DEFAULT_CONFIG_PATH, FiscalEngine
 from engine.guardrail import verify_report_numbers
@@ -134,6 +135,7 @@ class ReportSynthesizer:
         self.config_path = Path(config_path)
         self.extracts_path = Path(extracts_path)
         self.audit_log_path = Path(audit_log_path)
+        self.audit_trail = AuditTrail(self.audit_log_path)
         self.llm_client = llm_client
         self.tolerance = tolerance
 
@@ -141,15 +143,13 @@ class ReportSynthesizer:
             config_path=self.config_path,
             audit_log_path=self.audit_log_path,
         )
+        self.fiscal_engine.audit_log_path = ChainedAuditLogPath(self.audit_log_path)
         self.causal_engine = CausalEngine(assumptions_path=self.config_path)
         self.temporal_comparator = TemporalComparator(assumptions_path=self.config_path)
 
     def _append_audit(self, record: dict[str, Any]) -> dict[str, Any]:
         entry = {"timestamp": datetime.now(timezone.utc).isoformat(), **record}
-        self.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.audit_log_path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        return entry
+        return self.audit_trail.append(entry)
 
     def _build_grounded_context(
         self,
@@ -568,11 +568,19 @@ class ReportSynthesizer:
                     "edit_action": edit_action,
                     "hallucination_flag": True,
                     "ungrounded_numbers": check["ungrounded_numbers"],
+                    "polarity_violation": check["polarity_violation"],
+                    "polarity_errors": check["polarity_errors"],
+                    "polarity_unchecked": check["polarity_unchecked"],
                 }
+            )
+            block_reason = (
+                "تعارض اتجاهي: " + "؛ ".join(check["polarity_errors"])
+                if check["polarity_violation"]
+                else "رصد أرقام غير موثقة في المسودة"
             )
             final_content = (
                 f"[تم حجب القسم '{SECTION_TITLES_AR[section_id]}' بواسطة أداة التحقق الحتمي (Guardrail) "
-                "بسبب رصد أرقام غير موثقة في المسودة]"
+                f"بسبب {block_reason}]"
             )
         else:
             final_content = draft_text

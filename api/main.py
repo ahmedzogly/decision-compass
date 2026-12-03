@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from engine.audit_trail import AuditTrail, ChainedAuditLogPath
 from engine.causal_engine import CausalEngine
 from engine.fiscal_engine import FiscalEngine
 from engine.guardrail import verify_report_numbers, verify_table_integrity
@@ -27,6 +28,7 @@ app = FastAPI(
 )
 
 engine = FiscalEngine()
+engine.audit_log_path = ChainedAuditLogPath(engine.audit_log_path)
 causal_engine = CausalEngine()
 temporal_comparator = TemporalComparator()
 llm_client = create_llm_client()
@@ -289,4 +291,11 @@ def audit_logs(
 ) -> dict[str, Any]:
     """Return the latest audit log operations (default 20) for governance inspection."""
     logs = read_audit_logs(audit_log_path=report_synthesizer.audit_log_path, limit=limit)
-    return {"count": len(logs), "logs": logs}
+    chain = AuditTrail(report_synthesizer.audit_log_path).verify_chain()
+    return {
+        "count": len(logs),
+        "logs": logs,
+        "chain_valid": chain["valid"],
+        "head_hash": chain["head_hash"],
+        "chained_entries": chain["chained_entries"],
+    }
