@@ -641,9 +641,8 @@ def run_dashboard() -> None:
             ("دعم الوقود كنسبة من الناتج", "fuel_subsidy_pct_gdp"),
         )
         results_by_indicator: dict[str, dict[str, Any]] = {}
-        comparison_cols = st.columns(3)
-        for column, (label, indicator) in zip(comparison_cols, indicators):
-            with column:
+        for label, indicator in indicators:
+            with st.container(border=True):
                 try:
                     result = load_temporal_comparison(API_BASE_URL, indicator)
                     results_by_indicator[indicator] = result
