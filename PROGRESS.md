@@ -12,6 +12,11 @@
 
 ## سجل التحسينات والتجميد
 
+### أدوات التشغيل المحلية على Windows
+- أُضيف `start.bat` لتشغيل FastAPI وStreamlit على المنفذين 8000 و8501 وفتح الواجهة، و`stop.bat` لإيقاف العمليتين اللتين أدارتهما الأداة.
+- يتولى `scripts/manage_services.ps1` فحص تعارض المنافذ، والتحقق من PID وسطر الأوامر قبل الإيقاف، وفحص صحة `/docs` و`/_stcore/health`؛ السجلات وملفات PID في `%TEMP%\decision-compass`.
+- التحقق الفعلي: `start.bat` أعاد API وواجهة Streamlit بحالة HTTP 200؛ `stop.bat` أوقفهما وأصبح المنفذان فارغين؛ أُعيد تشغيل النظام وتركته يعمل.
+
 ### إغلاق الحزمة وتجميد نواة MVP v0.3.1
 - أُضيف `engine/audit_trail.py` كسلسلة SHA-256 متسلسلة مع قفل لكل مسار، ودعم بادئة legacy دون إعادة كتابة القيود القديمة. يمرّر `ChainedAuditLogPath` كتابات الـ `FiscalEngine` القائمة إلى السلسلة من طبقتي API و`ReportSynthesizer` دون تعديل `engine/fiscal_engine.py`.
 - تحقق سجل التطوير المحلي: `valid=True`، 979 قيداً legacy و90 قيداً متسلسلاً من أصل 1069.
