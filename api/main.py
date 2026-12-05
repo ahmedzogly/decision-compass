@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from engine.audit_trail import AuditTrail, ChainedAuditLogPath
 from engine.causal_engine import CausalEngine
 from engine.fiscal_engine import FiscalEngine
 from engine.guardrail import verify_report_numbers, verify_table_integrity
+from engine.ingestion import IngestionConfig, IngestionError, IngestionService
 from engine.llm_client import create_llm_client, get_llm_status
 from engine.report_synthesizer import ReportSynthesizer, read_audit_logs
 from engine.temporal_comparator import TemporalComparator
@@ -33,6 +36,17 @@ causal_engine = CausalEngine()
 temporal_comparator = TemporalComparator()
 llm_client = create_llm_client()
 report_synthesizer = ReportSynthesizer(llm_client=llm_client)
+_project_root = Path(__file__).resolve().parents[1]
+ingestion_service = IngestionService(
+    queue_path=_project_root / "data" / "staging" / "ingestion_queue.json",
+    approved_path=_project_root / "data" / "ingested" / "approved_records.json",
+    audit_path=report_synthesizer.audit_log_path,
+    config=IngestionConfig(
+        max_file_bytes=int(os.getenv("INGEST_MAX_FILE_BYTES", str(5 * 1024 * 1024))),
+        max_rows=int(os.getenv("INGEST_MAX_ROWS", "2000")),
+        max_uncompressed_bytes=int(os.getenv("INGEST_MAX_UNCOMPRESSED_BYTES", str(20 * 1024 * 1024))),
+    ),
+)
 
 
 class OilScenarioRequest(BaseModel):
@@ -89,6 +103,13 @@ class ReportGenerateRequest(BaseModel):
     overrides: dict[str, Any] | None = Field(
         default=None, description="Optional overrides for editable assumptions"
     )
+
+
+class IngestResolveRequest(BaseModel):
+    action: str = Field(..., description="approve, reject, or edit_and_reverify")
+    actor: str = Field(..., min_length=1)
+    reason: str | None = None
+    updated_rows: list[dict[str, Any]] | None = None
 
 
 class ReportEditSectionRequest(BaseModel):
@@ -283,6 +304,66 @@ def guardrail_gs005() -> dict[str, Any]:
             },
         },
     }
+
+
+@app.post("/ingest/upload")
+async def ingest_upload(
+    file: UploadFile,
+    vintage_id: str = Form(...),
+    accounting_basis: str = Form(...),
+    source_name: str = Form(...),
+    actor: str = Form(...),
+) -> dict[str, Any]:
+    """Parse and validate a tabular upload into the isolated review queue."""
+    try:
+        content = await file.read(ingestion_service.config.max_file_bytes + 1)
+        return ingestion_service.upload(
+            filename=file.filename or "",
+            content=content,
+            vintage_id=vintage_id,
+            accounting_basis=accounting_basis,
+            source_name=source_name,
+            actor=actor,
+        )
+    except IngestionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
+    finally:
+        await file.close()
+
+
+@app.get("/ingest/batches")
+def ingest_batches() -> dict[str, Any]:
+    return {"batches": ingestion_service.list_batches()}
+
+
+@app.get("/ingest/batches/{batch_id}")
+def ingest_batch(batch_id: str) -> dict[str, Any]:
+    try:
+        return ingestion_service.get_batch(batch_id)
+    except IngestionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
+
+
+@app.post("/ingest/batches/{batch_id}/resolve")
+def ingest_resolve(batch_id: str, request: IngestResolveRequest) -> dict[str, Any]:
+    try:
+        return ingestion_service.resolve(
+            batch_id,
+            action=request.action,
+            actor=request.actor,
+            reason=request.reason,
+            updated_rows=request.updated_rows,
+        )
+    except IngestionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
+
+
+@app.get("/ingest/approved")
+def ingest_approved(
+    vintage_id: str | None = Query(default=None),
+    ref_period: str | None = Query(default=None),
+) -> dict[str, Any]:
+    return {"records": ingestion_service.list_approved(vintage_id=vintage_id, ref_period=ref_period)}
 
 
 @app.get("/audit/logs")

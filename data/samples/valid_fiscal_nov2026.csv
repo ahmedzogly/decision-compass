@@ -1,0 +1,4 @@
+row_id,metric_id,label_ar,ref_period,row_type,group_id,value,unit,footnote,domestic_value,external_value
+rev-dom,REV-DOM,الإيرادات المحلية,2026-11,component,NOV26_REVENUE,60.00,EGP million,بيانات شهر نوفمبر,40.00,20.00
+rev-ext,REV-EXT,الإيرادات الخارجية,2026-11,component,NOV26_REVENUE,40.00,EGP million,بيانات شهر نوفمبر,,
+rev-total,REV-TOTAL,إجمالي الإيرادات,2026-11,total,NOV26_REVENUE,100.00,EGP million,بيانات شهر نوفمبر,,

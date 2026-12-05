@@ -1,0 +1,6 @@
+row_id,metric_id,label_ar,ref_period,row_type,group_id,value,unit,footnote
+bilateral,GS005-BILATERAL,قروض ثنائية,2025-06,component,GS005_EXTERNAL_DEBT,9839,USD million,بيانات الدين الخارجي المنشورة في يونيو 2025
+intl-orgs,GS005-INTL-ORGS,منظمات دولية,2025-06,component,GS005_EXTERNAL_DEBT,39544,USD million,بيانات الدين الخارجي المنشورة في يونيو 2025
+bonds,GS005-BONDS,سندات,2025-06,component,GS005_EXTERNAL_DEBT,28740,USD million,بيانات الدين الخارجي المنشورة في يونيو 2025
+paris-club,GS005-PARIS-CLUB,نادي باريس,2025-06,component,GS005_EXTERNAL_DEBT,456,USD million,بيانات الدين الخارجي المنشورة في يونيو 2025
+total,GS005-TOTAL,إجمالي الدين الخارجي,2025-06,total,GS005_EXTERNAL_DEBT,68722,USD million,بيانات الدين الخارجي المنشورة في يونيو 2025

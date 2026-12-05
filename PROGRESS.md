@@ -2,11 +2,12 @@
 
 ## الحالة العامة
 
-- **الحالة الحالية:** أُغلقت حزمة التحصين وأُعلن تجميد نواة MVP v0.3.1 بعد التحقق النهائي؛ commit الحالة السابقة `74b393d` محفوظ كنقطة رجوع.
-- **حالة الاختبارات الآلية (آخر تشغيل):** `py -3.13 -m pytest -v` ← **60 passed, 6 xfailed, 0 failed** من أصل 66 اختباراً، مع تحذير Deprecation واحد من توافق Starlette/AnyIO.
-- **آخر تقييم Golden Set:** `py -3.13 eval/run_evaluation.py` ← **20/20 PASS**؛ الدقة الرقمية **100.0%**، إسناد المصادر **100.0%**، هلوسة الحساب **0.0%**، ومتوسط التنفيذ والتوليد **3.21 ms/سؤال** في التشغيل النهائي.
+- **الحالة الحالية:** نواة MVP v0.3.1 محفوظة كما هي؛ مسار الاستيعاب الإضافي قيد التطوير على الفرع `feat/v0.4-ingestion` المبني من الوسم `v0.3.1-freeze`.
+- **خط الأساس قبل التعديل:** على `main` ثم على فرع الوسم المجمد، `py -3.13 -m pytest -v` ← **60 passed, 6 xfailed, 0 failed** من أصل 66 اختباراً.
+- **حالة الاختبارات الآلية النهائية:** `py -3.13 -m pytest -v` ← **80 passed, 6 xfailed, 0 failed** من أصل 86 اختباراً، مع تحذير Deprecation واحد من توافق Starlette/AnyIO.
+- **آخر تقييم Golden Set:** `py -3.13 eval/run_evaluation.py` ← **20/20 PASS**؛ الدقة الرقمية **100.0%**، إسناد المصادر **100.0%**، هلوسة الحساب **0.0%**، ومتوسط التنفيذ **3.50 ms/سؤال** في التشغيل النهائي الحالي.
 - **اختبار مزود LLM حي في هذه الجلسة:** لم يُشغّل؛ لم تتوفر `SOVEREIGNEG_API_KEY` أو `OPENAI_API_KEY` أو `OPENROUTER_API_KEY`. لم تُسجل نتائج حية غير منفذة.
-- **نطاق الـ MVP النشط:** مساران رأسيان (`oil_to_budget` و`rates_to_debt_service`) مع واجهة عربية لأشرطة السيناريوهات والمقارنة الزمنية ومحرر التقرير وسجل الحوكمة.
+- **نطاق الـ MVP النشط:** المساران الماليان الأصليان مع واجهة المقارنة والتقرير والحوكمة، إضافة إلى مسار استيعاب CSV/XLSX للمراجعة والاعتماد المنفصل.
 - **حزمة تحسينات الواجهة والتنسيق (منجزة):** تعديل `ui/app.py` و`engine/report_synthesizer.py` حسب المواصفات أدناه، جميع الاختبارات 35/35 ناجحة.
 - **التحقق التشغيلي والبصري (مكتمل):** اختبار حي ناجح مع مزود SovereignEG، مراجعة بصريّة كاملة لواجهة Streamlit، وتلميع نهائي للمخططات والتنسيق، وإصلاح خطأ `sankey.node.line.color` في `ui/app.py` (استبدال `transparent` بـ `rgba(0,0,0,0)` لتوافق Plotly)، وإزالة خاصية `font` غير المدعومة من `sankey.node` ونقل إعدادات الخط إلى `textfont={"size": 13, "color": "#FFFFFF"}` على مستوى `go.Sankey`. خط الأساس اليدوي لـ `Time-to-Brief` لا يزال تقديرياً/استرشادياً ولم يُقَس زمنياً بعد.
 
@@ -44,6 +45,20 @@
 1. **تنسيق النسب المئوية:** دالة `_fmt_pct()` تُقرب جميع النسب المئوية في نص التقرير إلى خانتين عشريتين (مثل `5.51%` بدل `5.5066%`)، مع الحفاظ على توافق الأرقام مع `verify_report_numbers` ضمن `tolerance=0.05` — جميع الكتل السبع تجتاز الفحص بـ `hallucination_flag == False`.
 
 ---
+
+### مسار v0.4 — استيعاب الجداول والاعتماد البشري
+- أُنشئ `engine/ingestion.py` للتحليل الآمن CSV/XLSX، التحقق بـ`Decimal`، المطابقة الأفقية/العمودية، آلة الحالات والتخزين الذري المعزول. تبقى الحزم غير المعتمدة خارج مصدر البيانات الرسمي والمحركات وRAG والتقارير.
+- أُضيفت خمس نقاط `/ingest/...`، عينتا CSV، وتبويب `٥. استيعاب واعتماد البيانات`؛ تُسجل أحداث المسار في سلسلة `AuditTrail` القائمة دون إرفاق بيانات الصفوف.
+- أُضيفت `tests/test_ingestion.py` (20 اختباراً)، وتوثقت العقود الجديدة في `docs/API_AND_DATA_CONTRACT.md`.
+- نتيجة التحقق الحالي على الفرع: `py_compile` ناجح؛ pytest **80 passed, 6 xfailed, 0 failed**؛ Golden Set **20/20 PASS** وهلوسة حسابية **0.0%**.
+- أضيفت `openpyxl` لقراءة XLSX و`python-multipart` كاعتماد معلن لـFastAPI multipart؛ كانت `python-multipart` مثبتة محلياً لكنها غائبة من `requirements.txt`.
+- هذه آلية مراجعة محلية أولية، وليست ادعاءً بالجاهزية الإنتاجية؛ يلزم قبل تشغيل واقعي مراجعة نموذج التهديد، سياسة الاحتفاظ والنسخ الاحتياطي، وإدارة تزامن متعددة العمال.
+
+### اختبار مستقل لرؤية الصور (غير مدمج في التطبيق)
+- أُضيف `scripts/test_vision_model.py` لإرسال صورة محلية إلى SovereignEG بطلب استخراج بصري يتضمن لون العمود الأطول، ثم إرسال طلب تحكم نصي بلا صورة للمقارنة. يحمّل `.env` من جذر المشروع؛ يمكن تعطيل طلب التحكم عبر `--image-only`.
+- الاختبار الحي على `sample_table.png`: رد الصورة حدد العمود الأطول بالبرتقالي، بينما أعاد اختبار التحكم حقولًا فارغة؛ دليل عملي على وصول الصورة واستخدامها. لكن النموذج أخطأ في السنة، واسم فئة الاستهلاك، وقرأ `1.53` على أنها `1.43`؛ لا يُعتمد عليه لاستخراج الأرقام دون تحقق بشري.
+- ظهر تحذير `python-dotenv` لتعذر تحليل السطر 4 في `.env`؛ نجح الطلب، لكن ينبغي تصحيح صيغة السطر (`KEY=value`) والتأكد من تحميل URL المقصود. لم تُعرض أي قيم سرية.
+- التحقق المحلي: `python -m compileall -q scripts/test_vision_model.py` و`python scripts/test_vision_model.py --help` ناجحان؛ `python -m pytest -v` أعاد **80 passed, 6 xfailed, 0 failed** مع تحذير Deprecation واحد.
 
 ## سجل المراحل (Roadmap Checklist)
 
@@ -90,15 +105,17 @@
 ## Next Session Handoff (نقطة التسليم للجلسة القادمة)
 
 ### 1. الملفات الجاهزة والمختبرة الآن
-- `ui/app.py` — لوحة Streamlit/Plotly بأربع تبويبات، RTL، ومقارنة زمنية معروضة في أقسام بعرض الصفحة؛ وطلبات `httpx` مع معالجة واضحة لغياب Backend، ومخططات Sankey مصقولة (`height=420`، `node.pad=22`، `font.size=13` أبيض، روابط `rgba(160, 174, 192, 0.25)`).
+- `ui/app.py` — لوحة Streamlit/Plotly بخمس تبويبات عربية RTL؛ أضيف تبويب استيعاب CSV/XLSX والمراجعة البشرية، مع إبقاء التبويبات الأربعة الأولى دون تعديل وظيفي.
 - `engine/report_synthesizer.py` — توليد التقرير ذي الـ 7 كتل والمحرر الجزئي المحروس بـ `Guardrail` وقارئ سجل الحوكمة `read_audit_logs`، مع تنسيق النسب المئوية عبر `_fmt_pct()`.
 - `engine/fiscal_engine.py`, `engine/causal_engine.py`, `engine/temporal_comparator.py`, `engine/guardrail.py`, `rag/hybrid_retriever.py` — محركات الخلفية.
-- `api/main.py` — **12 نقطة نهاية FastAPI**، بما فيها `/llm/status` و`/guardrail/gs-005`، موثقة في `docs/API_AND_DATA_CONTRACT.md`.
+- `api/main.py` — **17 نقطة نهاية FastAPI**: 12 الأصلية وخمس إضافية لمسار `/ingest/...`، موثقة في `docs/API_AND_DATA_CONTRACT.md`.
 - `README.md` و`requirements.txt` و`.env.example` — تعليمات التشغيل وإعداد مزودي LLM والاعتماديات.
 - `eval/golden_set_schema.json`, `eval/run_evaluation.py`, `eval/EVALUATION_RESULTS.md` — Golden Set مكتمل ومحرك التقييم وتقرير النتائج.
 - `tests/test_evaluation.py` — اختبار اكتمال التغطية وعدم تراجع نتائج المجموعة الذهبية.
 - `engine/llm_client.py` و`tests/test_llm_integration.py` — مزود موحد واختبارات mock للنجاح وإعادة المحاولة وfallback وانقطاع الاتصال.
-- `tests/` (`test_audit_chain.py`, `test_engine.py`, `test_evaluation.py`, `test_llm_integration.py`, `test_rag_and_temporal.py`, `test_reports.py`, `test_guardrail_redteam.py`) — آخر تشغيل: **60 passed, 6 xfailed, 0 failed**.
+- `engine/ingestion.py`, `tests/test_ingestion.py`, `data/samples/*.csv` — استيعاب CSV/XLSX مع اختبارات معزولة بـ`tmp_path` وعينتي عرض.
+- `scripts/test_vision_model.py` — فاحص مستقل غير مدمج؛ اكتمل الاختبار الحي وأظهر استجابة بصرية مختلفة عن التحكم النصي، مع أخطاء استخراج رقمية ونصية تستلزم مراجعة بشرية.
+- `tests/` — آخر تشغيل شامل: **80 passed, 6 xfailed, 0 failed** من أصل 86 اختباراً؛ Red-Team الستة المعروفة ما زالت `xfail(strict=True)`.
 
 ### 2. البيانات التي ما زالت `PROXY` أو `FALLBACK_ASSUMPTION` أو `NEEDS_INPUT` في `config/fiscal_assumptions.json`
 - `interest_payments_budget`: `value = null`, `status = NEEDS_INPUT` (البديل النشط: `interest_payments_proxy = 2298.0` بحالة `PROXY`).
@@ -111,3 +128,4 @@
 - سلسلة التدقيق تكشف التعديل والحذف من الوسط وتبديل الترتيب، لكنها لا تكشف حذف الذيل أو استبدال الملف بسلسلة أعيد حسابها؛ يجب حفظ رأسها خارجياً عند بدء العرض.
 - فحص القطبية heuristic لصيغ محددة فقط؛ الحالات غير الحاسمة تمر وتُسجل في `polarity_unchecked`.
 - نواة MVP مجمدة عند v0.3.1؛ أي تعديل لاحق يحتاج دورة تغيير واختبار مستقلة.
+- اختبار الرؤية الحي أثبت استجابة مشروطة بالصورة، لكنه كشف أخطاء OCR (السنة والفئة والقيمة)؛ لا تدمج استخراج الأرقام قبل إضافة تحقق مرجعي ومراجعة بشرية. أصلح صيغة السطر 4 في `.env` لأن `python-dotenv` لم يستطع تحليله.

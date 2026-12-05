@@ -33,6 +33,10 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 
+# Isolated ingestion runtime data
+data/staging/
+data/ingested/
+
 # Environment & runtime logs
 .env
 .env.*
