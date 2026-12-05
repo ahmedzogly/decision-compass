@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import os
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -512,12 +513,13 @@ def run_dashboard() -> None:
         "oil_subsidy_per_usd": oil_sensitivity,
         "domestic_rate_beta_to_global": domestic_beta,
     }
-    tab_scenarios, tab_temporal, tab_report, tab_governance = st.tabs(
+    tab_scenarios, tab_temporal, tab_report, tab_governance, tab_ingestion = st.tabs(
         [
             "١. السيناريوهات",
             "٢. المقارنة الزمنية",
             "٣. التقرير والمحرر",
             "٤. الحوكمة",
+            "٥. استيعاب واعتماد البيانات",
         ]
     )
 
@@ -802,6 +804,194 @@ def run_dashboard() -> None:
                 )
             else:
                 st.info("لا توجد عمليات مسجلة بعد.")
+        except BackendError as exc:
+            st.error(str(exc))
+
+    with tab_ingestion:
+        st.header("استيعاب واعتماد البيانات")
+        st.caption("البيانات المرفوعة تبقى في قائمة مراجعة معزولة حتى اعتمادها خادمياً.")
+
+        def submit_ingestion_file(file_name: str, file_bytes: bytes, metadata: dict[str, str]) -> None:
+            try:
+                result = api_request(
+                    "POST",
+                    "/ingest/upload",
+                    base_url=API_BASE_URL,
+                    files={"file": (file_name, file_bytes)},
+                    data=metadata,
+                )
+                st.session_state.ingestion_batch_id = result["batch_id"]
+                st.success(f"تم استلام الحزمة {result['batch_id']} بالحالة {result['status']}.")
+            except BackendError as exc:
+                st.error(str(exc))
+
+        with st.form("ingestion-upload-form"):
+            uploaded_file = st.file_uploader("ملف CSV أو XLSX", type=["csv", "xlsx"])
+            upload_col_a, upload_col_b = st.columns(2)
+            with upload_col_a:
+                vintage_id = st.text_input("vintage_id", value="NOV-2026-v1")
+                accounting_basis = st.text_input("الأساس المحاسبي", value="cash")
+            with upload_col_b:
+                source_name = st.text_input("المصدر", value="")
+                upload_actor = st.text_input("المراجع", value="")
+            upload_submitted = st.form_submit_button("رفع وفحص الملف")
+
+        if upload_submitted:
+            if uploaded_file is None:
+                st.warning("اختر ملفاً قبل الرفع.")
+            elif not all((vintage_id.strip(), accounting_basis.strip(), source_name.strip(), upload_actor.strip())):
+                st.warning("أكمل بيانات الإصدار والأساس والمصدر والمراجع.")
+            else:
+                submit_ingestion_file(
+                    uploaded_file.name,
+                    uploaded_file.getvalue(),
+                    {
+                        "vintage_id": vintage_id,
+                        "accounting_basis": accounting_basis,
+                        "source_name": source_name,
+                        "actor": upload_actor,
+                    },
+                )
+
+        quick_left, quick_right = st.columns(2)
+        quick_metadata = {
+            "vintage_id": "NOV-2026-demo",
+            "accounting_basis": "cash",
+            "source_name": "عينة تعليمية",
+            "actor": "مراجع البيانات",
+        }
+        samples_dir = Path(__file__).resolve().parents[1] / "data" / "samples"
+        with quick_left:
+            if st.button("تجربة ملف سليم", key="ingestion-valid-sample"):
+                sample = samples_dir / "valid_fiscal_nov2026.csv"
+                submit_ingestion_file(sample.name, sample.read_bytes(), quick_metadata)
+        with quick_right:
+            if st.button("تجربة ملف به خطأ GS-005", key="ingestion-broken-sample"):
+                sample = samples_dir / "broken_gs005_exception_demo.csv"
+                submit_ingestion_file(sample.name, sample.read_bytes(), quick_metadata)
+
+        try:
+            batch_list = api_request("GET", "/ingest/batches", base_url=API_BASE_URL).get("batches", [])
+            if batch_list:
+                batch_ids = [item["batch_id"] for item in batch_list]
+                saved_id = st.session_state.get("ingestion_batch_id")
+                selected_index = batch_ids.index(saved_id) if saved_id in batch_ids else 0
+                selected_id = st.selectbox(
+                    "حزمة المراجعة",
+                    batch_ids,
+                    index=selected_index,
+                    format_func=lambda value: next(
+                        f"{item.get('filename')} · {item.get('status')} · {value[:8]}"
+                        for item in batch_list
+                        if item["batch_id"] == value
+                    ),
+                )
+                st.session_state.ingestion_batch_id = selected_id
+                batch = api_request("GET", f"/ingest/batches/{selected_id}", base_url=API_BASE_URL)
+                status = batch.get("status")
+                if status == "VERIFIED":
+                    st.success("الحزمة اجتازت فحص الخادم — VERIFIED")
+                elif status == "EXCEPTION_PENDING":
+                    st.error("الحزمة بانتظار معالجة الاستثناءات — EXCEPTION_PENDING")
+                elif status == "APPROVED":
+                    st.info("تم اعتماد الحزمة — APPROVED")
+                else:
+                    st.caption("الحزمة مرفوضة — REJECTED")
+
+                exceptions = batch.get("exceptions", [])
+                if exceptions:
+                    st.subheader("الاستثناءات")
+                    st.dataframe(exceptions, hide_index=True, use_container_width=True)
+                else:
+                    st.caption("لا توجد استثناءات حظر.")
+                cross_footing = batch.get("cross_footing", [])
+                if cross_footing:
+                    st.subheader("تفاصيل المطابقة والفوارق")
+                    st.dataframe(cross_footing, hide_index=True, use_container_width=True)
+
+                st.subheader("مراجعة الصفوف والقيم العشرية")
+                editor_rows = st.data_editor(
+                    batch.get("rows", []),
+                    key=f"ingestion-editor-{selected_id}",
+                    hide_index=True,
+                    use_container_width=True,
+                    disabled=["row_id", "metric_id", "label_ar", "ref_period", "row_type", "group_id", "unit", "footnote"],
+                )
+                if hasattr(editor_rows, "to_dict"):
+                    editor_rows = editor_rows.to_dict(orient="records")
+                rows_changed = editor_rows != batch.get("rows", [])
+                action_actor = st.text_input(
+                    "المراجع المنفذ للإجراء",
+                    value="مراجع البيانات",
+                    key="ingestion-action-actor",
+                )
+                reason = st.text_input(
+                    "سبب الاعتماد/تجاوز الحاشية",
+                    key=f"ingestion-reason-{selected_id}",
+                )
+                action_col_a, action_col_b = st.columns(2)
+                with action_col_a:
+                    if st.button("إعادة فحص التطابق", key=f"ingestion-reverify-{selected_id}"):
+                        try:
+                            updated = api_request(
+                                "POST",
+                                f"/ingest/batches/{selected_id}/resolve",
+                                base_url=API_BASE_URL,
+                                json={
+                                    "action": "edit_and_reverify",
+                                    "actor": action_actor,
+                                    "reason": reason,
+                                    "updated_rows": editor_rows,
+                                },
+                            )
+                            st.session_state.ingestion_batch_id = updated["batch_id"]
+                            st.rerun()
+                        except BackendError as exc:
+                            st.error(str(exc))
+
+                blocking_exists = any(item.get("blocking", True) for item in exceptions)
+                footnote_pending = any(item.get("code") == "FOOTNOTE_REVIEW" for item in exceptions)
+                approval_allowed = (
+                    status in {"VERIFIED", "EXCEPTION_PENDING"}
+                    and not blocking_exists
+                    and not rows_changed
+                    and (not footnote_pending or bool(reason.strip()))
+                )
+                with action_col_b:
+                    if st.button(
+                        "اعتماد وإدخال السجلات",
+                        key=f"ingestion-approve-{selected_id}",
+                        disabled=not approval_allowed,
+                    ):
+                        try:
+                            api_request(
+                                "POST",
+                                f"/ingest/batches/{selected_id}/resolve",
+                                base_url=API_BASE_URL,
+                                json={"action": "approve", "actor": action_actor, "reason": reason},
+                            )
+                            st.rerun()
+                        except BackendError as exc:
+                            st.error(str(exc))
+                if rows_changed:
+                    st.caption("احفظ التعديلات عبر «إعادة فحص التطابق» قبل الاعتماد.")
+                elif blocking_exists:
+                    st.caption("الاعتماد معطل لوجود استثناء حظر؛ لا يمكن تجاوزه بشرياً.")
+                elif footnote_pending and not reason.strip():
+                    st.caption("يلزم سبب غير فارغ لتجاوز مراجعة الحاشية.")
+            else:
+                st.info("لا توجد حزم مرفوعة بعد. ارفع ملفاً أو جرّب إحدى العينتين.")
+
+            approved_records = api_request("GET", "/ingest/approved", base_url=API_BASE_URL).get("records", [])
+            st.subheader("السجلات المعتمدة")
+            identity_fields = ["metric_id", "ref_period", "vintage_id", "status", "accounting_basis", "unit"]
+            approved_columns = identity_fields + ["value", "batch_id", "approved_by", "approved_at"]
+            st.dataframe(
+                [{key: row.get(key) for key in approved_columns} for row in approved_records],
+                hide_index=True,
+                use_container_width=True,
+            )
+            st.info("كل اعتماد يُسجل في سلسلة التدقيق المعروضة في تبويب ٤. الحوكمة.")
         except BackendError as exc:
             st.error(str(exc))
 

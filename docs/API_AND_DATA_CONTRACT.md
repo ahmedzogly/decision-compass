@@ -291,3 +291,56 @@
 ### `GET /guardrail/gs-005`
 
 يعيد فحص حالة GS-005 من بيانات `data/extracted/source_extracts.json` مباشرةً عبر `verify_table_integrity`: القراءة المعكوسة (68,722 مليون دولار) تُرفض بسبب فشل المطابقة الإجمالية وفحص FX/RTL، بينما القراءة الموثقة (78,579 مليون دولار) تجتاز الفحص. يتضمن الرد مرجع الصفحة (`pdf_page`, `printed_page`) وحالتي Guardrail للعرض في لوحة الحوكمة.
+
+---
+
+## 3. استيعاب ملفات الجداول والاعتماد البشري
+
+مسار الاستيعاب إضافي ومعزول عن نقاط المحرك الرسمية وRAG. تحفظ الحالات والصفوف والحزم المعتمدة في قاعدة SQLite المحلية `data/fiscal_store.db`؛ ولا تُتاح للمحركات أو اللقطات إلا الصفوف الموجودة في `approved_observations` بحالة `APPROVED` عبر `ApprovedDataRepository`. لا تُدمج الحزم المرفوعة تلقائياً في `source_extracts.json` أو `FiscalEngine` أو المقارنة الزمنية أو التقارير. إعدادات الحدود قابلة للضبط عبر `INGEST_MAX_FILE_BYTES` (افتراضياً 5 MiB)، و`INGEST_MAX_ROWS` (2000)، و`INGEST_MAX_UNCOMPRESSED_BYTES` (20 MiB).
+
+كل قيمة مالية تُقرأ وتُراجع باستخدام `Decimal` وتُعاد في JSON كنص عشري. تفاوت Cross-footing هو `0.01`. يقبل CSV ترميزات `utf-8-sig` و`utf-8` و`cp1256`، ويقبل XLSX ورقة واحدة دون خلايا صيغ. ترفض الملفات التالفة، الامتدادات الأخرى، أسماء المسارات غير الآمنة، تجاوزات الأحجام/الصفوف، والفواصل العددية الغامضة. تحفظ عمليات التخزين ذرياً، وتُسجل أحداث الاستيعاب في سلسلة `AuditTrail` القائمة دون تسجيل محتوى الصفوف. تستخدم قاعدة البيانات وضع WAL والمفاتيح الأجنبية ومهلة انتظار 5000 ms؛ تحفظ المبالغ والفوارق كـ `TEXT` عشري دقيق.
+
+### `POST /ingest/upload`
+
+طلب `multipart/form-data` بالحقول: `file` (CSV أو XLSX)، `vintage_id`, `accounting_basis`, `source_name`, و`actor`. حالة الحزمة ونتائج المطابقة تحددها الخوادم فقط؛ لا تُقبل حقول حالة أو فروق أو استثناءات من العميل.
+
+```json
+{
+  "batch_id": "uuid-hex",
+  "filename": "valid_fiscal_nov2026.csv",
+  "file_sha256": "...",
+  "vintage_id": "NOV-2026-v1",
+  "accounting_basis": "cash",
+  "source_name": "وزارة المالية",
+  "status": "VERIFIED",
+  "rows": [{"row_id": "row-0001", "value": "60", "unit": "EGP million"}],
+  "cross_footing": [{"check_type": "vertical", "computed_sum": "100", "reported_total": "100", "delta": "0.00", "passed": true}],
+  "exceptions": [],
+  "verification_passed": true
+}
+```
+
+يكون الرد `EXCEPTION_PENDING` إذا وجد استثناء، بما في ذلك `FOOTNOTE_REVIEW`. أخطاء نوع الملف أو الحدود أو الأرشيف تُعاد كـ `400` أو `413` مع `detail.code` و`detail.message`. رموز التحقق تتضمن `VERTICAL_SUM_MISMATCH`, `HORIZONTAL_SUM_MISMATCH`, `INVALID_NUMBER`, `AMBIGUOUS_NUMBER_FORMAT`, `FORMULA_CELL_UNSUPPORTED`, `DUPLICATE_ROW_ID`, `INCONSISTENT_GROUP_UNIT`, `MULTIPLE_TOTAL_ROWS`, و`FOOTNOTE_REVIEW`.
+
+### `GET /ingest/batches` و`GET /ingest/batches/{batch_id}`
+
+يعيدان قائمة الحزم المنتظرة أو تفاصيل حزمة واحدة مع الصفوف المطبَّعة والاستثناءات الخادمية. الحزم المرفوضة أو المعتمدة تبقى في القائمة لأغراض التدقيق، لكنها حالات نهائية.
+
+### `POST /ingest/batches/{batch_id}/resolve`
+
+يقبل JSON بالشكل التالي:
+
+```json
+{
+  "action": "edit_and_reverify",
+  "actor": "reviewer@example.test",
+  "reason": "تصحيح إجمالي المصدر",
+  "updated_rows": [{"row_id": "total", "value": "78579"}]
+}
+```
+
+الإجراءات هي `edit_and_reverify` و`approve` و`reject`. التعديل يشغّل فحصاً كاملاً جديداً في الخادم ويمحو نتيجة التحقق السابقة؛ القيم المعدّلة يمكن إرسالها كنص عشري أو رقم JSON وتحوّل فوراً إلى `Decimal`. دورة الحالات القانونية هي `UPLOADED` إلى `VERIFIED` أو `EXCEPTION_PENDING`، ثم `APPROVED` أو `REJECTED`. لا يسمح الاعتماد بوجود أي استثناء حظر، ولا يمكن تجاوز استثناء رقمي أو بنيوي. الاستثناء النصي الوحيد القابل للتجاوز هو `FOOTNOTE_REVIEW` بشرط `reason` غير فارغ، ويسجّل حدث `INGEST_FOOTNOTE_OVERRIDE`. الإجراء على حالة نهائية يعيد `409`، ومحاولة اعتماد غير مستوفية للشروط تعيد `400`.
+
+### `GET /ingest/approved`
+
+يعيد السجلات التي اعتمدها الخادم فقط، مع مرشحي `vintage_id` و`ref_period` الاختياريين. يتضمن كل صف الهوية السداسية `metric_id`, `ref_period`, `vintage_id`, `status`, `accounting_basis`, `unit`، وقيم الصف، بالإضافة إلى `batch_id`, `approved_by`, و`approved_at`. الاعتماد يسجل في `AuditTrail` بأحداث `INGEST_UPLOAD`, `INGEST_RESOLVE_EDIT`, `INGEST_FOOTNOTE_OVERRIDE`, `INGEST_APPROVE`, و`INGEST_REJECT`؛ لا يحتوي سجل التدقيق على مصفوفات الصفوف أو القيم المالية الكاملة.
