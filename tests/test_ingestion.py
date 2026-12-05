@@ -33,6 +33,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         tmp_path / "staging" / "ingestion_queue.json",
         tmp_path / "ingested" / "approved_records.json",
         tmp_path / "audit" / "audit_log.jsonl",
+        db_path=tmp_path / "fiscal_store.db",
     )
     monkeypatch.setattr(api_main, "ingestion_service", service)
     with TestClient(api_main.app) as test_client:
@@ -342,3 +343,31 @@ def test_one_csv_encoding_fallback_is_accepted() -> None:
 def test_batch_lookup_unknown_id_is_404(client: Any) -> None:
     test_client, _ = client
     assert test_client.get("/ingest/batches/missing").status_code == 404
+
+
+def test_updated_at_tracks_resolution_separately_from_verification(client: Any) -> None:
+    test_client, service = client
+    batch = upload(test_client, VALID_SAMPLE)
+    with service.store.read_connection() as connection:
+        original = connection.execute(
+            "SELECT last_verified_at FROM ingestion_batches WHERE batch_id = ?",
+            (batch["batch_id"],),
+        ).fetchone()
+    with service.store.transaction() as connection:
+        connection.execute(
+            "UPDATE ingestion_batches SET updated_at = 'before-resolution' WHERE batch_id = ?",
+            (batch["batch_id"],),
+        )
+
+    response = test_client.post(
+        f"/ingest/batches/{batch['batch_id']}/resolve",
+        json={"action": "approve", "actor": "approver"},
+    )
+    assert response.status_code == 200
+    with service.store.read_connection() as connection:
+        resolved = connection.execute(
+            "SELECT updated_at, last_verified_at FROM ingestion_batches WHERE batch_id = ?",
+            (batch["batch_id"],),
+        ).fetchone()
+    assert resolved["updated_at"] != "before-resolution"
+    assert resolved["last_verified_at"] == original["last_verified_at"]

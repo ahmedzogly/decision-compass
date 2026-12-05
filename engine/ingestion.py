@@ -6,21 +6,20 @@ import csv
 import hashlib
 import io
 import json
-import os
 import re
-import tempfile
 import threading
 import unicodedata
 import uuid
 import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 from engine.audit_trail import AuditTrail
+from engine.fiscal_store import DEFAULT_DB_PATH, FiscalStore
 
 TOLERANCE = Decimal("0.01")
 REQUIRED_COLUMNS = {"metric_id", "label_ar", "ref_period", "row_type", "group_id", "value", "unit"}
@@ -414,50 +413,136 @@ def _hash_payload(payload: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _atomic_json_write(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as output:
-            json.dump(payload, output, ensure_ascii=False, indent=2, default=str)
-            output.write("\n")
-            output.flush()
-            os.fsync(output.fileno())
-        os.replace(temporary_name, path)
-    finally:
-        if os.path.exists(temporary_name):
-            os.unlink(temporary_name)
-
-
 class IngestionService:
-    """Atomic isolated queue and approval store backed by the shared AuditTrail."""
+    """SQLite-backed ingestion review and approval workflow."""
 
     def __init__(
         self,
-        queue_path: Path | str,
-        approved_path: Path | str,
-        audit_path: Path | str,
+        queue_path: Path | str | None = None,
+        approved_path: Path | str | None = None,
+        audit_path: Path | str | None = None,
         config: IngestionConfig | None = None,
+        *,
+        db_path: Path | str | None = None,
     ) -> None:
-        self.queue_path = Path(queue_path)
-        self.approved_path = Path(approved_path)
-        self.audit_path = Path(audit_path)
+        legacy_root = Path(queue_path).parent.parent if queue_path is not None else DEFAULT_DB_PATH.parent
+        self.queue_path = Path(queue_path) if queue_path is not None else legacy_root / "staging" / "ingestion_queue.json"
+        self.approved_path = Path(approved_path) if approved_path is not None else legacy_root / "ingested" / "approved_records.json"
+        self.audit_path = Path(audit_path) if audit_path is not None else legacy_root.parent / "audit_log.jsonl"
+        resolved_db_path = Path(db_path) if db_path is not None else (
+            legacy_root / "fiscal_store.db" if queue_path is not None else DEFAULT_DB_PATH
+        )
+        self.db_path = resolved_db_path
+        self.store = FiscalStore(self.db_path)
         self.config = config or IngestionConfig()
         self.audit = AuditTrail(self.audit_path)
-        self._queue_lock = _file_lock(self.queue_path)
-        self._approved_lock = _file_lock(self.approved_path)
+        self._db_lock = _file_lock(self.db_path)
+        self._queue_lock = _file_lock(self.db_path)
+        self._approved_lock = _file_lock(self.db_path)
 
     @staticmethod
-    def _read(path: Path) -> list[dict[str, Any]]:
-        if not path.exists():
-            return []
-        try:
-            value = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise IngestionError("STORE_READ_ERROR", f"Unable to read ingestion store: {path.name}.", 500) from exc
-        if not isinstance(value, list):
-            raise IngestionError("STORE_READ_ERROR", f"Ingestion store {path.name} must contain a list.", 500)
-        return value
+    def _json_text(value: Any) -> str:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+
+    @staticmethod
+    def _read_rows(connection: Any, batch_id: str) -> list[dict[str, Any]]:
+        stored_rows = connection.execute(
+            "SELECT row_id, metric_id, label_ar, ref_period, row_type, group_id, "
+            "value_decimal, domestic_value_decimal, external_value_decimal, unit, footnote "
+            "FROM ingestion_rows WHERE batch_id = ? ORDER BY id",
+            (batch_id,),
+        ).fetchall()
+        rows: list[dict[str, Any]] = []
+        for stored in stored_rows:
+            row = dict(stored)
+            row["value"] = row.pop("value_decimal")
+            row["domestic_value"] = row.pop("domestic_value_decimal")
+            row["external_value"] = row.pop("external_value_decimal")
+            rows.append(row)
+        return rows
+
+    @classmethod
+    def _read_batch(cls, connection: Any, batch_id: str) -> dict[str, Any] | None:
+        stored = connection.execute(
+            "SELECT * FROM ingestion_batches WHERE batch_id = ?", (batch_id,)
+        ).fetchone()
+        if stored is None:
+            return None
+        record = dict(stored)
+        rows = cls._read_rows(connection, batch_id)
+        return {
+            "batch_id": record["batch_id"],
+            "filename": record["filename"],
+            "file_sha256": record["file_sha256"],
+            "vintage_id": record["vintage_id"],
+            "accounting_basis": record["accounting_basis"],
+            "source_name": record["source_name"],
+            "actor": record["actor"],
+            "uploaded_at": record["created_at"],
+            "status": record["status"],
+            "rows": rows,
+            "exceptions": json.loads(record["exceptions_json"]),
+            "cross_footing": _cross_footing_results(rows),
+            "last_verified_at": record["last_verified_at"] or record["created_at"],
+            "verification_passed": True,
+            "last_verified_by": record["last_verified_by"],
+            "last_reason": record["last_reason"],
+            "resolved_at": record["resolved_at"],
+            "resolved_by": record["resolved_by"],
+            "approved_by": record["approved_by"],
+            "approved_at": record["approved_at"],
+            "reason": record["reason"],
+        }
+
+    @classmethod
+    def _write_batch(cls, connection: Any, batch: dict[str, Any]) -> None:
+        data_hash = _hash_payload(batch["rows"])
+        connection.execute(
+            """INSERT INTO ingestion_batches (
+                batch_id, status, vintage_id, accounting_basis, source_name, filename,
+                file_sha256, actor, reason, exceptions_json, data_hash, created_at,
+                updated_at, last_verified_at, approved_by, approved_at, last_verified_by,
+                last_reason, resolved_by, resolved_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(batch_id) DO UPDATE SET
+                status=excluded.status, vintage_id=excluded.vintage_id,
+                accounting_basis=excluded.accounting_basis, source_name=excluded.source_name,
+                filename=excluded.filename, file_sha256=excluded.file_sha256,
+                actor=excluded.actor, reason=excluded.reason,
+                exceptions_json=excluded.exceptions_json, data_hash=excluded.data_hash,
+                updated_at=excluded.updated_at, last_verified_at=excluded.last_verified_at,
+                approved_by=excluded.approved_by, approved_at=excluded.approved_at,
+                last_verified_by=excluded.last_verified_by,
+                last_reason=excluded.last_reason, resolved_by=excluded.resolved_by,
+                resolved_at=excluded.resolved_at""",
+            (
+                batch["batch_id"], batch["status"], batch["vintage_id"],
+                batch["accounting_basis"], batch["source_name"], batch["filename"],
+                batch["file_sha256"], batch["actor"], batch.get("reason", ""),
+                cls._json_text(batch.get("exceptions", [])), data_hash,
+                batch["uploaded_at"], _utc_now(),
+                batch.get("last_verified_at", batch["uploaded_at"]),
+                batch.get("approved_by"), batch.get("approved_at"),
+                batch.get("last_verified_by"), batch.get("last_reason"),
+                batch.get("resolved_by"), batch.get("resolved_at"),
+            ),
+        )
+        connection.execute("DELETE FROM ingestion_rows WHERE batch_id = ?", (batch["batch_id"],))
+        connection.executemany(
+            """INSERT INTO ingestion_rows (
+                batch_id, row_id, metric_id, label_ar, ref_period, row_type, group_id,
+                value_decimal, domestic_value_decimal, external_value_decimal, unit, footnote
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [
+                (
+                    batch["batch_id"], row["row_id"], row["metric_id"], row["label_ar"],
+                    row["ref_period"], row["row_type"], row["group_id"],
+                    str(row.get("value", "")), row.get("domestic_value"),
+                    row.get("external_value"), row["unit"], row.get("footnote", ""),
+                )
+                for row in batch["rows"]
+            ],
+        )
 
     def _append_audit(self, batch: dict[str, Any], action: str, actor: str, reason: str | None, before_hash: str, after_hash: str) -> None:
         self.audit.append({
@@ -500,21 +585,29 @@ class IngestionService:
             "last_verified_at": now,
             "verification_passed": True,
         }
-        with self._queue_lock:
-            queue = self._read(self.queue_path)
-            queue.append(batch)
-            _atomic_json_write(self.queue_path, queue)
+        with self._db_lock, self.store.transaction() as connection:
+            self._write_batch(connection, batch)
         digest = _hash_payload(batch)
         self._append_audit(batch, "INGEST_UPLOAD", actor, None, _hash_payload({}), digest)
         return batch
 
     def list_batches(self) -> list[dict[str, Any]]:
-        with self._queue_lock:
-            return self._read(self.queue_path)
+        with self._db_lock, self.store.read_connection() as connection:
+            batch_ids = [
+                row["batch_id"]
+                for row in connection.execute(
+                    "SELECT batch_id FROM ingestion_batches ORDER BY created_at, batch_id"
+                ).fetchall()
+            ]
+            return [
+                batch
+                for batch_id in batch_ids
+                if (batch := self._read_batch(connection, batch_id)) is not None
+            ]
 
     def get_batch(self, batch_id: str) -> dict[str, Any]:
-        with self._queue_lock:
-            batch = next((item for item in self._read(self.queue_path) if item.get("batch_id") == batch_id), None)
+        with self._db_lock, self.store.read_connection() as connection:
+            batch = self._read_batch(connection, batch_id)
         if batch is None:
             raise IngestionError("BATCH_NOT_FOUND", "Ingestion batch was not found.", 404)
         return batch
@@ -530,82 +623,135 @@ class IngestionService:
     ) -> dict[str, Any]:
         if action not in {"approve", "reject", "edit_and_reverify"}:
             raise IngestionError("INVALID_ACTION", "action must be approve, reject, or edit_and_reverify.")
-        with self._queue_lock:
-            queue = self._read(self.queue_path)
-            index = next((i for i, item in enumerate(queue) if item.get("batch_id") == batch_id), None)
-            if index is None:
+
+        audit_action: str
+        with self._db_lock, self.store.transaction() as connection:
+            batch = self._read_batch(connection, batch_id)
+            if batch is None:
                 raise IngestionError("BATCH_NOT_FOUND", "Ingestion batch was not found.", 404)
-            batch = queue[index]
             if batch.get("status") in {"APPROVED", "REJECTED"}:
                 raise IngestionError("FINAL_STATE", "APPROVED and REJECTED batches cannot be changed.", 409)
             before_hash = _hash_payload(batch)
+
             if action == "edit_and_reverify":
                 if updated_rows is None:
                     raise IngestionError("UPDATED_ROWS_REQUIRED", "updated_rows is required for re-verification.")
                 if len(updated_rows) > self.config.max_rows:
                     raise IngestionError("ROW_LIMIT", "Updated rows exceed the configured row limit.", 413)
                 issues: list[dict[str, Any]] = []
-                batch["rows"] = [_normalize_row(row, i, issues) for i, row in enumerate(updated_rows, start=1)]
-                exceptions = run_cross_footing_checks(batch["rows"], issues)
-                batch["exceptions"] = exceptions
+                batch["rows"] = [
+                    _normalize_row(row, index, issues)
+                    for index, row in enumerate(updated_rows, start=1)
+                ]
+                batch["exceptions"] = run_cross_footing_checks(batch["rows"], issues)
                 batch["cross_footing"] = _cross_footing_results(batch["rows"])
-                batch["status"] = "EXCEPTION_PENDING" if exceptions else "VERIFIED"
+                batch["status"] = "EXCEPTION_PENDING" if batch["exceptions"] else "VERIFIED"
                 batch["last_verified_at"] = _utc_now()
                 batch["verification_passed"] = True
                 batch["last_verified_by"] = actor
                 batch["last_reason"] = reason or ""
-                queue[index] = batch
-                _atomic_json_write(self.queue_path, queue)
-                after_hash = _hash_payload(batch)
-                self._append_audit(batch, "INGEST_RESOLVE_EDIT", actor, reason, before_hash, after_hash)
-                return batch
+                self._write_batch(connection, batch)
+                audit_action = "INGEST_RESOLVE_EDIT"
 
-            if action == "reject":
+            elif action == "reject":
                 batch["status"] = "REJECTED"
                 batch["resolved_at"] = _utc_now()
                 batch["resolved_by"] = actor
                 batch["reason"] = reason or ""
-                queue[index] = batch
-                _atomic_json_write(self.queue_path, queue)
-                self._append_audit(batch, "INGEST_REJECT", actor, reason, before_hash, _hash_payload(batch))
-                return batch
+                self._write_batch(connection, batch)
+                audit_action = "INGEST_REJECT"
 
-            blocking = [exc for exc in batch.get("exceptions", []) if exc.get("blocking", True)]
-            if not batch.get("verification_passed") or blocking or batch.get("status") not in {"VERIFIED", "EXCEPTION_PENDING"}:
-                raise IngestionError("APPROVAL_BLOCKED", "Approval requires a successful server validation with no blocking exceptions.", 400)
-            footnote_review = any(exc.get("code") == "FOOTNOTE_REVIEW" for exc in batch.get("exceptions", []))
-            if footnote_review and not (reason and reason.strip()):
-                raise IngestionError("REASON_REQUIRED", "A non-empty reason is required to override FOOTNOTE_REVIEW.", 400)
-            if footnote_review:
-                self._append_audit(batch, "INGEST_FOOTNOTE_OVERRIDE", actor, reason, before_hash, before_hash)
-            approved_at = _utc_now()
-            with self._approved_lock:
-                approved = self._read(self.approved_path)
-                for row in batch["rows"]:
-                    approved.append({
-                        **row,
-                        "vintage_id": batch["vintage_id"],
-                        "status": "APPROVED",
-                        "accounting_basis": batch["accounting_basis"],
-                        "batch_id": batch["batch_id"],
-                        "approved_by": actor,
-                        "approved_at": approved_at,
-                    })
-                _atomic_json_write(self.approved_path, approved)
-            batch["status"] = "APPROVED"
-            batch["approved_by"] = actor
-            batch["approved_at"] = approved_at
-            batch["reason"] = reason or ""
-            queue[index] = batch
-            _atomic_json_write(self.queue_path, queue)
-            self._append_audit(batch, "INGEST_APPROVE", actor, reason, before_hash, _hash_payload(batch))
-            return batch
+            else:
+                blocking = [
+                    exception
+                    for exception in batch.get("exceptions", [])
+                    if exception.get("blocking", True)
+                ]
+                if (
+                    not batch.get("verification_passed")
+                    or blocking
+                    or batch.get("status") not in {"VERIFIED", "EXCEPTION_PENDING"}
+                ):
+                    raise IngestionError(
+                        "APPROVAL_BLOCKED",
+                        "Approval requires a successful server validation with no blocking exceptions.",
+                        400,
+                    )
+                footnote_review = any(
+                    exception.get("code") == "FOOTNOTE_REVIEW"
+                    for exception in batch.get("exceptions", [])
+                )
+                if footnote_review and not (reason and reason.strip()):
+                    raise IngestionError(
+                        "REASON_REQUIRED",
+                        "A non-empty reason is required to override FOOTNOTE_REVIEW.",
+                        400,
+                    )
+                if footnote_review:
+                    self._append_audit(
+                        batch, "INGEST_FOOTNOTE_OVERRIDE", actor, reason,
+                        before_hash, before_hash,
+                    )
+                approved_at = _utc_now()
+                batch["status"] = "APPROVED"
+                batch["approved_by"] = actor
+                batch["approved_at"] = approved_at
+                batch["resolved_by"] = actor
+                batch["resolved_at"] = approved_at
+                batch["reason"] = reason or ""
+                self._write_batch(connection, batch)
+                connection.executemany(
+                    """INSERT INTO approved_observations (
+                        batch_id, row_id, metric_id, label_ar, ref_period, vintage_id,
+                        status, accounting_basis, unit, row_type, group_id, value_decimal,
+                        source_name, file_sha256, approved_by, approved_at,
+                        domestic_value_decimal, external_value_decimal, footnote
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    [
+                        (
+                            batch["batch_id"], row["row_id"], row["metric_id"],
+                            row["label_ar"], row["ref_period"], batch["vintage_id"],
+                            batch["accounting_basis"], row["unit"], row["row_type"],
+                            row["group_id"], str(row.get("value", "")),
+                            batch["source_name"], batch["file_sha256"], actor,
+                            approved_at, row.get("domestic_value"),
+                            row.get("external_value"), row.get("footnote", ""),
+                        )
+                        for row in batch["rows"]
+                    ],
+                )
+                audit_action = "INGEST_APPROVE"
+
+        after_hash = _hash_payload(batch)
+        self._append_audit(batch, audit_action, actor, reason, before_hash, after_hash)
+        return batch
 
     def list_approved(self, vintage_id: str | None = None, ref_period: str | None = None) -> list[dict[str, Any]]:
-        with self._approved_lock:
-            records = self._read(self.approved_path)
+        clauses = ["status = 'APPROVED'"]
+        parameters: list[str] = []
         if vintage_id:
-            records = [record for record in records if record.get("vintage_id") == vintage_id]
+            clauses.append("vintage_id = ?")
+            parameters.append(vintage_id)
         if ref_period:
-            records = [record for record in records if record.get("ref_period") == ref_period]
-        return records
+            clauses.append("ref_period = ?")
+            parameters.append(ref_period)
+        with self._db_lock, self.store.read_connection() as connection:
+            records = connection.execute(
+                "SELECT * FROM approved_observations WHERE " + " AND ".join(clauses)
+                + " ORDER BY approved_at, id",
+                parameters,
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        public_fields = (
+            "row_id", "metric_id", "label_ar", "ref_period", "vintage_id", "status",
+            "accounting_basis", "unit", "row_type", "group_id", "value",
+            "domestic_value", "external_value", "footnote", "batch_id",
+            "approved_by", "approved_at",
+        )
+        for stored in records:
+            record = dict(stored)
+            record["value"] = record.pop("value_decimal")
+            record["domestic_value"] = record.pop("domestic_value_decimal")
+            record["external_value"] = record.pop("external_value_decimal")
+            result.append({field: record.get(field) for field in public_fields})
+        return result

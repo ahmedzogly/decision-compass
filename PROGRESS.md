@@ -2,10 +2,10 @@
 
 ## الحالة العامة
 
-- **الحالة الحالية:** نواة MVP v0.3.1 محفوظة كما هي؛ مسار الاستيعاب الإضافي قيد التطوير على الفرع `feat/v0.4-ingestion` المبني من الوسم `v0.3.1-freeze`.
-- **خط الأساس قبل التعديل:** على `main` ثم على فرع الوسم المجمد، `py -3.13 -m pytest -v` ← **60 passed, 6 xfailed, 0 failed** من أصل 66 اختباراً.
-- **حالة الاختبارات الآلية النهائية:** `py -3.13 -m pytest -v` ← **80 passed, 6 xfailed, 0 failed** من أصل 86 اختباراً، مع تحذير Deprecation واحد من توافق Starlette/AnyIO.
-- **آخر تقييم Golden Set:** `py -3.13 eval/run_evaluation.py` ← **20/20 PASS**؛ الدقة الرقمية **100.0%**، إسناد المصادر **100.0%**، هلوسة الحساب **0.0%**، ومتوسط التنفيذ **3.50 ms/سؤال** في التشغيل النهائي الحالي.
+- **الحالة الحالية:** نواة MVP v0.3.1 محفوظة كما هي؛ أُغلق مسار الاستيعاب في commit `c5c3d68` على `feat/v0.4-ingestion`، ويجري تجهيز SQLite واللقطات على `feat/v0.4-sqlite-snapshots`.
+- **خط الأساس قبل دفعة SQLite:** `py -3.13 -m pytest -v` ← **80 passed, 6 xfailed, 0 failed** من أصل 86 اختباراً، مع تحذير Deprecation واحد من توافق Starlette/AnyIO.
+- **حالة الاختبارات الآلية بعد دفعة SQLite:** `py -3.13 -m pytest -v` ← **90 passed, 6 xfailed, 0 failed** من أصل 96 اختباراً، مع تحذير Deprecation واحد من توافق Starlette/AnyIO.
+- **آخر تقييم Golden Set:** `py -3.13 eval/run_evaluation.py` ← **20/20 PASS**؛ الدقة الرقمية **100.0%**، إسناد المصادر **100.0%**، هلوسة الحساب **0.0%**، ومتوسط التنفيذ **7.77 ms/سؤال** في آخر تشغيل.
 - **اختبار مزود LLM حي في هذه الجلسة:** لم يُشغّل؛ لم تتوفر `SOVEREIGNEG_API_KEY` أو `OPENAI_API_KEY` أو `OPENROUTER_API_KEY`. لم تُسجل نتائج حية غير منفذة.
 - **نطاق الـ MVP النشط:** المساران الماليان الأصليان مع واجهة المقارنة والتقرير والحوكمة، إضافة إلى مسار استيعاب CSV/XLSX للمراجعة والاعتماد المنفصل.
 - **حزمة تحسينات الواجهة والتنسيق (منجزة):** تعديل `ui/app.py` و`engine/report_synthesizer.py` حسب المواصفات أدناه، جميع الاختبارات 35/35 ناجحة.
@@ -58,7 +58,15 @@
 - أُضيف `scripts/test_vision_model.py` لإرسال صورة محلية إلى SovereignEG بطلب استخراج بصري يتضمن لون العمود الأطول، ثم إرسال طلب تحكم نصي بلا صورة للمقارنة. يحمّل `.env` من جذر المشروع؛ يمكن تعطيل طلب التحكم عبر `--image-only`.
 - الاختبار الحي على `sample_table.png`: رد الصورة حدد العمود الأطول بالبرتقالي، بينما أعاد اختبار التحكم حقولًا فارغة؛ دليل عملي على وصول الصورة واستخدامها. لكن النموذج أخطأ في السنة، واسم فئة الاستهلاك، وقرأ `1.53` على أنها `1.43`؛ لا يُعتمد عليه لاستخراج الأرقام دون تحقق بشري.
 - ظهر تحذير `python-dotenv` لتعذر تحليل السطر 4 في `.env`؛ نجح الطلب، لكن ينبغي تصحيح صيغة السطر (`KEY=value`) والتأكد من تحميل URL المقصود. لم تُعرض أي قيم سرية.
-- التحقق المحلي: `python -m compileall -q scripts/test_vision_model.py` و`python scripts/test_vision_model.py --help` ناجحان؛ `python -m pytest -v` أعاد **80 passed, 6 xfailed, 0 failed** مع تحذير Deprecation واحد.
+- التحقق المحلي عند إضافة الفاحص: `python -m compileall -q scripts/test_vision_model.py` و`python scripts/test_vision_model.py --help` ناجحان؛ pytest حينها أعاد **80 passed, 6 xfailed, 0 failed**.
+
+### مسار v0.4.1 — SQLite واللقطات الحتمية
+- أُضيف `engine/fiscal_store.py` بقاعدة `data/fiscal_store.db` وجداول `ingestion_batches`, `ingestion_rows`, `approved_observations`, و`simulation_snapshots`؛ كل اتصال يضبط WAL وforeign keys وbusy timeout، والقيم المالية نصوص `TEXT` دقيقة.
+- نُقل تخزين `IngestionService` من ملفات JSON إلى SQLite، مع إبقاء مسارات `/ingest/...` وشكل البيانات وآلة الحالات و`AuditTrail` وفحوص `Decimal` دون تغيير. يتيح `db_path` عزل الاختبارات في `tmp_path`.
+- أُضيف `engine/approved_repository.py` لقراءة `APPROVED` فقط، مع سجل مؤشرات بوحدات صريحة، ورفض المعرّفات والوحدات غير المدعومة ومنع دمج الأسس المحاسبية، واختيار النسخة الأحدث حتمياً.
+- أُضيف `engine/snapshot_manager.py` لبناء وحفظ `SimulationSnapshot` من مخرجات Python فقط، ببصمات كلية وفرعية حتمية وبصمات ملفات المصدر وقائمة الحزم المعتمدة. لم تُضف نقاط واجهة أو استدعاءات LLM للقطات.
+- أُضيفت اختبارات التخزين والمستودع واللقطات؛ المجموعة النهائية: **90 passed, 6 xfailed, 0 failed** من أصل 96 اختباراً. لم تُضف تبعيات.
+- بقيت `engine/fiscal_engine.py`, `config/fiscal_assumptions.json`, `data/extracted/source_extracts.json`, `eval/golden_set_schema.json`, ووسم `v0.3.1-freeze` دون تعديل؛ لم يُمس مولّد التقرير أو التبويب الثالث في الواجهة.
 
 ## سجل المراحل (Roadmap Checklist)
 
@@ -105,6 +113,9 @@
 ## Next Session Handoff (نقطة التسليم للجلسة القادمة)
 
 ### 1. الملفات الجاهزة والمختبرة الآن
+- `engine/fiscal_store.py`, `engine/approved_repository.py`, `engine/snapshot_manager.py` — تخزين SQLite المحلي، قراءة المعتمد فقط، وإنشاء/استرجاع لقطات المحاكاة.
+- `engine/ingestion.py` و`api/main.py` — تخزين استيعاب SQLite مع الحفاظ على نقاط `/ingest/...` وعزل `db_path` في الاختبارات.
+- `tests/test_fiscal_store.py`, `tests/test_approved_repository.py`, `tests/test_snapshot_manager.py`, `tests/test_ingestion.py` — اجتازت المجموعة الشاملة **90 passed, 6 xfailed** من أصل 96 اختباراً.
 - `ui/app.py` — لوحة Streamlit/Plotly بخمس تبويبات عربية RTL؛ أضيف تبويب استيعاب CSV/XLSX والمراجعة البشرية، مع إبقاء التبويبات الأربعة الأولى دون تعديل وظيفي.
 - `engine/report_synthesizer.py` — توليد التقرير ذي الـ 7 كتل والمحرر الجزئي المحروس بـ `Guardrail` وقارئ سجل الحوكمة `read_audit_logs`، مع تنسيق النسب المئوية عبر `_fmt_pct()`.
 - `engine/fiscal_engine.py`, `engine/causal_engine.py`, `engine/temporal_comparator.py`, `engine/guardrail.py`, `rag/hybrid_retriever.py` — محركات الخلفية.
@@ -115,7 +126,7 @@
 - `engine/llm_client.py` و`tests/test_llm_integration.py` — مزود موحد واختبارات mock للنجاح وإعادة المحاولة وfallback وانقطاع الاتصال.
 - `engine/ingestion.py`, `tests/test_ingestion.py`, `data/samples/*.csv` — استيعاب CSV/XLSX مع اختبارات معزولة بـ`tmp_path` وعينتي عرض.
 - `scripts/test_vision_model.py` — فاحص مستقل غير مدمج؛ اكتمل الاختبار الحي وأظهر استجابة بصرية مختلفة عن التحكم النصي، مع أخطاء استخراج رقمية ونصية تستلزم مراجعة بشرية.
-- `tests/` — آخر تشغيل شامل: **80 passed, 6 xfailed, 0 failed** من أصل 86 اختباراً؛ Red-Team الستة المعروفة ما زالت `xfail(strict=True)`.
+- `tests/` — آخر تشغيل شامل: **90 passed, 6 xfailed, 0 failed** من أصل 96 اختباراً؛ Red-Team الستة المعروفة ما زالت `xfail(strict=True)`.
 
 ### 2. البيانات التي ما زالت `PROXY` أو `FALLBACK_ASSUMPTION` أو `NEEDS_INPUT` في `config/fiscal_assumptions.json`
 - `interest_payments_budget`: `value = null`, `status = NEEDS_INPUT` (البديل النشط: `interest_payments_proxy = 2298.0` بحالة `PROXY`).

@@ -36,6 +36,9 @@ htmlcov/
 # Isolated ingestion runtime data
 data/staging/
 data/ingested/
+data/fiscal_store.db
+data/fiscal_store.db-wal
+data/fiscal_store.db-shm
 
 # Environment & runtime logs
 .env

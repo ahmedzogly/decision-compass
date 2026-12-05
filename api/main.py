@@ -41,6 +41,7 @@ ingestion_service = IngestionService(
     queue_path=_project_root / "data" / "staging" / "ingestion_queue.json",
     approved_path=_project_root / "data" / "ingested" / "approved_records.json",
     audit_path=report_synthesizer.audit_log_path,
+    db_path=_project_root / "data" / "fiscal_store.db",
     config=IngestionConfig(
         max_file_bytes=int(os.getenv("INGEST_MAX_FILE_BYTES", str(5 * 1024 * 1024))),
         max_rows=int(os.getenv("INGEST_MAX_ROWS", "2000")),
